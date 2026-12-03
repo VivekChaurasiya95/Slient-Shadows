@@ -157,7 +157,8 @@ const Narrator = {
     const end = () => { if (done) return; done = true; this.live = this.live.filter(x => x !== u); if (opts.onend) opts.onend(); };
     u.onend = end; u.onerror = end;
     this.live.push(u);
-    try { speechSynthesis.speak(u); } catch (e) { end(); return false; }
+    // Chrome/Edge can leave the engine paused (e.g. after the tab was hidden), which silently swallows every later line
+    try { if (speechSynthesis.paused) speechSynthesis.resume(); speechSynthesis.speak(u); } catch (e) { end(); return false; }
     return true;
   },
   stop() { if (typeof speechSynthesis !== 'undefined') { this.live = []; speechSynthesis.cancel(); } },

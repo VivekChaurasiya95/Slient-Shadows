@@ -23,6 +23,7 @@ Object.assign(Ghost.prototype, {
     this.checking = null; this.checksLeft = 0; this.safeT = 0;
     this.entering = 0; this.dormantT = 0; this.sinceNear = 0; this.lastNoise = null;
     this.speedMul = 1; this.huntT = 0; this.resist = 0; this.wResist = 0; this.lightSlow = 1; this.revealT = 0; this.inLight = false;
+    this.banishT = 0;
     this.relicChase = false; this.relicT = 0; this.relicPhase = 0; this.relicFlags = {}; this.relicPulseT = 0;
   },
 
@@ -43,6 +44,8 @@ Object.assign(Ghost.prototype, {
     this.setState('DORMANT'); this.dormantT = 999;
   },
   tickRelicChase(dt) {
+    // standing in a warded room holds her back: the chase clock waits until the ward fades or you leave
+    if (this.game.isWarded(this.game.currentRoom)) return;
     const g = this.game, R = CONFIG.relicChase, F = this.relicFlags, T = (this.relicT += dt);
     const beat = (k, at, fn) => { if (T >= at && !F[k]) { F[k] = true; fn(); } };
     if (this.relicPhase === 0) {
@@ -134,7 +137,7 @@ Object.assign(Ghost.prototype, {
   // Rough number of room hops to the player (for presence and noise)
   hopsToPlayer() {
     if (this.inPlayerRoom()) return 0;
-    const p = WORLD_DATA.roomPath(this.roomId, this.game.currentRoom, this.game.unlocked);
+    const p = this.route(this.roomId, this.game.currentRoom);
     return p ? p.length : 9;
   },
   presence() {
@@ -181,6 +184,8 @@ Object.assign(Ghost.prototype, {
     if (this.state === 'DORMANT' || this.state === 'STUNNED' || this.state === 'REPELLED' || this.scripted) return;
     // busy at a hiding place: what you hear from in there is judged by the hiding rules instead
     if (this.checking && this.state === 'SEARCH') return;
+    // a warded room is closed to her: sounds made in there do not draw her in
+    if (this.game.isWarded(n.room) && n.room !== this.roomId) return;
     const cfg = this.cfg, range = CONFIG.hearRange * n.loud * cfg.hearing * (this.safeT > 0 ? 0.5 : 1) * (1 + this.game.stage * 0.08) * (this.game.midnight ? CONFIG.midnight.hearing : 1);
     let eff = -1;
     if (n.room === this.roomId) eff = range - dist2D(n.x, n.z, this.x, this.z);
@@ -204,11 +209,43 @@ Object.assign(Ghost.prototype, {
   },
 
   // ---- movement ----------------------------------------------------------------
+  // Door route between rooms that never enters or crosses a warded room
+  route(from, to) { const g = this.game; return WORLD_DATA.roomPath(from, to, g.unlocked, id => g.isWarded(id)); },
+
+  // Crucifix / holy water: she shrieks, comes apart, and is gone from this room. She re-forms in the
+  // room furthest from you and stays quiet for a while; the ward keeps her out of this room.
+  banish() {
+    const g = this.game;
+    if (this.banishT > 0 || this.scripted || this.state === 'DORMANT') return false;
+    if (this.checking) { this.checking.spot.ghostHere = false; this.checking = null; }
+    this.setState('REPELLED'); this.repelT = 99; this.path = []; this.routeDoors = []; this.goal = null;
+    this.banishT = 1.0; this.P.scream = 1; this.P.jaw = 1; this.P.arms = 0.3; this.formTarget = 0;
+    g.audio.setChase(false); g.audio.stun(); if (g.audio.shriek) g.audio.shriek();
+    g.screenFX.glitch(0.6); g.flickerLights(1.0); g.cameraShake(0.25);
+    return true;
+  },
+  tickBanish(dt) {
+    this.banishT -= dt;
+    this.dissolve = clamp(1 - this.banishT / 1.0, 0, 1);
+    if (this.banishT > 0) return;
+    const g = this.game, here = g.currentRoom;
+    let far = null, best = -1;
+    Object.keys(g.world.rooms).forEach(id => {
+      if (id === here || g.isWarded(id) || g.world.rooms[id].role === 'safe') return;
+      const p = WORLD_DATA.roomPath(id, here, g.unlocked); const n = p ? p.length : 0;
+      if (n > best) { best = n; far = id; }
+    });
+    this.banishT = 0; this.dissolve = 0; this.P.scream = 0; this.P.jaw = 0;
+    this.state = 'NONE'; this.spawnIn(far || (here === 'corridor' ? 'parlor' : 'corridor'));
+    this.setState('PATROL'); this.dwellT = 4; this.lastKnown = null; this.noticeT = 0; this.sinceNear = 0;
+    this.safeT = CONFIG.ward.calm;
+  },
+
   goTo(roomId, x, z) {
     this.goal = { room: roomId, x, z };
     this.routeDoors = []; this.doorStep = 0;
     if (roomId !== this.roomId) {
-      const r = WORLD_DATA.roomPath(this.roomId, roomId, this.game.unlocked);
+      const r = this.route(this.roomId, roomId);
       if (!r) { this.goal = null; return false; }
       this.routeDoors = r;
       const d = this.game.world.doors[r[0]], a = d.approach;
@@ -275,7 +312,7 @@ Object.assign(Ghost.prototype, {
     } else { pair.snap(true); }
     if (leaving && !entering) g.flickerLights(0.8);
     if (this.goal) {
-      if (this.goal.room !== this.roomId) { const r = WORLD_DATA.roomPath(this.roomId, this.goal.room, g.unlocked); this.routeDoors = r || []; const d2 = r && r.length ? g.world.doors[r[0]] : null; if (d2) { const ap = d2.approach; this.path = this.room.nav.findPath(this.x, this.z, ap[0], ap[1]); } }
+      if (this.goal.room !== this.roomId) { const r = this.route(this.roomId, this.goal.room); this.routeDoors = r || []; const d2 = r && r.length ? g.world.doors[r[0]] : null; if (d2) { const ap = d2.approach; this.path = this.room.nav.findPath(this.x, this.z, ap[0], ap[1]); } }
       else this.path = this.room.nav.findPath(this.x, this.z, this.goal.x, this.goal.z);
     }
     if (entering) {
@@ -308,6 +345,7 @@ Object.assign(Ghost.prototype, {
     this.group.rotation.y = this.yaw;
     this.animate(dt);
     if (!this.aiEnabled || this.scripted || g.isDead || g.hasWon) return;
+    if (this.banishT > 0) { this.tickBanish(dt); return; }
     this.stateT += dt; this.stunCd -= dt; this.safeT -= dt;
     this.resist = Math.max(0, this.resist - dt * CONFIG.beam.resistDecay);
     this.wResist = Math.max(0, this.wResist - dt * CONFIG.weapons.resist.decay);
@@ -349,7 +387,7 @@ Object.assign(Ghost.prototype, {
     this.senseT = (this.senseT === undefined ? 20 : this.senseT) - dt;
     if (this.senseT > 0) return;
     this.senseT = 65 + g.rand() * 30;
-    if (g.hiding.active || this.scripted || (this.state !== 'PATROL' && this.state !== 'SEARCH' && this.state !== 'SUSPICIOUS')) return;
+    if (g.hiding.active || this.scripted || g.isWarded(g.currentRoom) || (this.state !== 'PATROL' && this.state !== 'SEARCH' && this.state !== 'SUSPICIOUS')) return;
     this.lastKnown = { room: g.currentRoom, x: this.px(), z: this.pz(), t: g.clockT };
     this.setState('SUSPICIOUS'); this.dwellT = 0; this.goTo(g.currentRoom, this.px(), this.pz());
     g.hud.toast('Something turns toward you'); g.fear.add(6);
@@ -426,7 +464,7 @@ Object.assign(Ghost.prototype, {
   choosePatrolGoal() {
     const g = this.game, rooms = Object.values(g.world.rooms).filter(r => r.role !== 'safe' && r.id !== this.roomId);
     // lit rooms are uncomfortable: she mostly drifts toward the dark ones
-    let reach = rooms.filter(r => WORLD_DATA.roomPath(this.roomId, r.id, g.unlocked));
+    let reach = rooms.filter(r => this.route(this.roomId, r.id));
     if (g.power) { const dark = reach.filter(r => !g.power.isLit(r.id) || this.game.rand() > CONFIG.light.patrolAvoid); if (dark.length) reach = dark; }
     if (!reach.length) return null;
     // the longer it has been since it was near you, the more it drifts toward your room

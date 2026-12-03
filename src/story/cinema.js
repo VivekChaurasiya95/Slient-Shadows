@@ -146,7 +146,9 @@ class Cinema {
           cap.said = true; Voice.enabled = narrateOnly ? true : !!this.game.access.narration;
           // the voice takes its place in the caption's window: it must start within the first 40%, and is sped up at most 10% to finish inside it
           const win = Math.max(1, cap.t1 - cap.t0);
-          Voice.speak({ src: cap.text, text: shown, who: cap.who, fit: win - 0.35, maxWait: win * 400, cine: true });
+          // narrator mode: each caption owns its line. It cuts off a line that overran instead of waiting
+          // behind it, so a slow browser voice can never cause later lines to be dropped as stale.
+          Voice.speak({ src: cap.text, text: shown, who: cap.who, fit: win - 0.35, maxWait: narrateOnly ? 0 : win * 400, interrupt: !!narrateOnly, cine: true });
         }
       }
       e.cap.classList.add('on');

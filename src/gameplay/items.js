@@ -12,7 +12,8 @@ const ITEM_DEFS = {
   fake_relic: { name: 'Horned Skull', kind: 'relic', desc: 'The cursed relic. It hums against your palm.', mimic: 'relic', fake: true },
   battery:    { name: 'Battery', kind: 'battery', desc: 'Restores the flashlight. Press R to use.' },
   lighter:    { name: 'Lighter', kind: 'lighter', desc: 'A small flame for when the flashlight dies. R toggles it.' },
-  crucifix:   { name: 'Iron Crucifix', kind: 'crucifix', charges: 2, desc: 'Hold it up and the apparition recoils. Two uses.' },
+  crucifix:   { name: 'Iron Crucifix', kind: 'crucifix', charges: 2, desc: 'Hold it up to her and she is cast out of the room. She cannot come back in for a while. Two uses.' },
+  holywater:  { name: 'Holy Water', kind: 'holywater', color: 0x9ac8e8, desc: 'A small blessed flask. Sprinkle it and she cannot enter this room for a while. If she is here, she is cast out. One use.' },
   musicbox:   { name: 'Music Box', kind: 'musicbox', desc: 'Wind it and set it down. Something will go to listen.' },
   mirror:     { name: 'Mirror Shard', kind: 'mirror', charges: 3, desc: 'Shows where it is, for a moment. Three uses.' },
   fuse:       { name: 'Fuse', kind: 'fuse', desc: 'Fits the fuse box in the cellar.' },
@@ -73,6 +74,15 @@ const ItemFactory = {
       const mat = S.std('cross', 0x2a2a30, 0.4, 0.85);
       M(Cache.geo('box.cross1', () => new THREE.BoxGeometry(0.03, 0.18, 0.02)), mat, 0, 0.09, 0);
       M(Cache.geo('box.cross2', () => new THREE.BoxGeometry(0.11, 0.03, 0.02)), mat, 0, 0.13, 0);
+    } else if (def.kind === 'holywater') {
+      // a small glass flask with a cork and a tin cross on its front
+      M(Cache.geo('cyl.hwflask', () => new THREE.CylinderGeometry(0.035, 0.045, 0.12, 12)), S.std('hwglass', 0x9ac8e8, 0.05, 0.2, { transparent: true, opacity: 0.7, emissive: 0x2a5a7a, emissiveIntensity: 0.5 }), 0, 0.06, 0);
+      M(Cache.geo('cyl.hwneck', () => new THREE.CylinderGeometry(0.014, 0.02, 0.04, 10)), S.std('hwglass', 0x9ac8e8, 0.05, 0.2, { transparent: true, opacity: 0.7, emissive: 0x2a5a7a, emissiveIntensity: 0.5 }), 0, 0.14, 0);
+      M(Cache.geo('cyl.hwcork', () => new THREE.CylinderGeometry(0.015, 0.013, 0.025, 8)), S.std('cork', 0x7a5a3a, 0.9, 0), 0, 0.17, 0);
+      const tin = S.std('hwtin', 0xb8b8c0, 0.3, 0.9);
+      M(Cache.geo('box.hwc1', () => new THREE.BoxGeometry(0.008, 0.05, 0.004)), tin, 0, 0.065, 0.045);
+      M(Cache.geo('box.hwc2', () => new THREE.BoxGeometry(0.03, 0.008, 0.004)), tin, 0, 0.075, 0.045);
+      g.userData.glow = 0x9ac8e8;
     } else if (def.kind === 'musicbox') {
       M(Cache.geo('box.mbox', () => new THREE.BoxGeometry(0.18, 0.09, 0.12)), S.std('mbox', 0x4a2a14, 0.5, 0.1), 0, 0.045, 0);
       M(Cache.geo('box.mlid', () => new THREE.BoxGeometry(0.18, 0.015, 0.12)), S.std('mlid', 0x6a3a1c, 0.5, 0.1), 0, 0.1, 0, -0.5, 0, 0);
@@ -117,6 +127,7 @@ const ItemFactory = {
       } else if (def.kind === 'battery') { x.strokeStyle = '#7ad07a'; x.strokeRect(22, 14, 20, 40); x.fillStyle = '#7ad07a'; x.fillRect(28, 8, 8, 6); x.fillRect(26, 34, 12, 16); }
       else if (def.kind === 'lighter') { x.strokeStyle = '#c8b070'; x.strokeRect(24, 28, 16, 28); x.fillStyle = '#ffae40'; x.beginPath(); x.ellipse(32, 18, 5, 9, 0, 0, 7); x.fill(); }
       else if (def.kind === 'crucifix') { x.strokeStyle = '#b0b0c0'; x.beginPath(); x.moveTo(32, 8); x.lineTo(32, 56); x.moveTo(18, 22); x.lineTo(46, 22); x.stroke(); }
+      else if (def.kind === 'holywater') { x.strokeStyle = '#9ac8e8'; x.beginPath(); x.moveTo(27, 8); x.lineTo(37, 8); x.lineTo(37, 18); x.lineTo(46, 30); x.lineTo(46, 56); x.lineTo(18, 56); x.lineTo(18, 30); x.lineTo(27, 18); x.closePath(); x.stroke(); x.fillStyle = 'rgba(154,200,232,0.35)'; x.fillRect(20, 36, 24, 18); x.strokeStyle = '#e8eef4'; x.beginPath(); x.moveTo(32, 32); x.lineTo(32, 50); x.moveTo(26, 38); x.lineTo(38, 38); x.stroke(); }
       else if (def.kind === 'musicbox') { x.strokeStyle = '#a06a3a'; x.strokeRect(12, 28, 40, 24); x.beginPath(); x.moveTo(12, 28); x.lineTo(18, 14); x.lineTo(58, 14); x.lineTo(52, 28); x.stroke(); }
       else if (def.kind === 'mirror') { x.strokeStyle = '#b8c8d8'; x.beginPath(); x.moveTo(32, 6); x.lineTo(50, 52); x.lineTo(16, 44); x.closePath(); x.stroke(); }
       else if (def.kind === 'fuse') { x.strokeStyle = '#d8d0a0'; x.strokeRect(26, 14, 12, 36); x.fillStyle = '#b0a080'; x.fillRect(24, 10, 16, 6); x.fillRect(24, 48, 16, 6); }

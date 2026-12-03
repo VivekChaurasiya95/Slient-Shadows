@@ -151,7 +151,8 @@ const WORLD_DATA = (() => {
   }
 
   // Door ids to walk through to get from one room to another
-  function roomPath(from, to, unlocked) {
+  // avoid (optional): room id -> true for rooms that may not be entered or crossed (a warded room)
+  function roomPath(from, to, unlocked, avoid) {
     if (from === to) return [];
     const prev = {};
     prev[from] = null;
@@ -162,6 +163,7 @@ const WORLD_DATA = (() => {
         if (d.room !== r || !passable(d, unlocked)) continue;
         const dest = doorById[d.to].room;
         if (dest in prev) continue;
+        if (avoid && avoid(dest)) continue;
         prev[dest] = { room: r, door: d.id };
         if (dest === to) {
           const path = [];
@@ -295,6 +297,8 @@ const WORLD_DATA = (() => {
       place(pickAny(i < 2 ? c : free(allRooms)), { id: 'battery' });
     }
     ['doll', 'coins'].forEach(j => place(pickAny(free(allRooms)), { id: j }));
+    // Holy water: one flask, never in the crypt (it should help you get there)
+    place(pickAny(free(noCrypt)), { id: 'holywater' });
 
     // Notes: truthful ones for each key and the relic, two clues to the strongbox, a liar, a flavour page
     const startRooms = reachable(new Set());

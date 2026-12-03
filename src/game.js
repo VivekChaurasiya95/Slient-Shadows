@@ -399,6 +399,7 @@ class HorrorGame {
       this.updateLooseItems(dt);
       this.updateMicrophone(dt);
       this.checkExitApproach();
+      this.updateWards(dt);
       this.director.update(dt);
       this.fear.update(dt);
       this.missions.update(dt);
@@ -512,7 +513,7 @@ class HorrorGame {
     this.isDead = false; this.hasWon = false; this.inputLocked = false; this.transitioning = false; this.redAlert = false; this.look = null;
     this.lie = null; this.lieT = 8; this.lieWarned = false;
     this.midnight = false; this.paused = false; this.clickHold = false; document.getElementById('click-resume').classList.remove('on'); this.stamina = 1; this.winded = false; this.sprintHold = 0;
-    this.battery = 100; this.lighterOn = false; this.flashlightOn = true; this.isCrouching = false; this.clockT = 0; this.stage = 0; this.relicTaken = false;
+    this.battery = 100; this.lighterOn = false; this.flashlightOn = true; this.isCrouching = false; this.clockT = 0; this.stage = 0; this.relicTaken = false; this.wards = {};
     this.camHeight = CONFIG.player.eye;
     this.hud.setBattery(100); this.hud.setHidden(false); this.hud.blackout(false);
     this.camera.fov = this.baseFov; this.camera.updateProjectionMatrix();
@@ -575,7 +576,8 @@ class HorrorGame {
   playRoomCutscene(pc) {
     this.pendingCut = null; this.seenCuts.add(pc.id); RoomStoryFlag.mark(pc.id);
     this.inputLocked = true; this.keys = {}; this.interact.cancelPending(); this.interact.clearFocus(); this.hud.setPrompt(null, false); this.hud.clearRadio();
-    this.cinema.play(pc.id, { skippable: true, fadeOut: 0.6, onDone: () => this.endRoomCutscene(pc) });
+    // room stories are told by the narrator's voice, like the opening (character lines stay as text)
+    this.cinema.play(pc.id, { skippable: true, narrate: true, fadeOut: 0.6, onDone: () => this.endRoomCutscene(pc) });
   }
   endRoomCutscene(pc) {
     this.inputLocked = false; this.clock.getDelta(); this.keys = {};
@@ -629,6 +631,19 @@ class HorrorGame {
       gh.place(far.x, far.z, Math.atan2(this.camera.position.x - far.x, this.camera.position.z - far.z), 0); gh.group.visible = true;
       this.fear.add(15); this.audio.growl({ x: far.x, y: 1.4, z: far.z });
       this.tweens.after(3.2, () => { this.scares.endScript(); });
+    }
+  }
+
+  // ---- wards: a room the ghost cannot enter for a while (crucifix, holy water) ----------------------
+  isWarded(roomId) { return !!(this.wards && this.wards[roomId] > 0); }
+  wardRoom(roomId, sec) { this.wards = this.wards || {}; this.wards[roomId] = Math.max(this.wards[roomId] || 0, sec); this.wardWarned = this.wardWarned || {}; this.wardWarned[roomId] = false; }
+  updateWards(dt) {
+    if (!this.wards) return;
+    for (const id in this.wards) {
+      const before = this.wards[id]; this.wards[id] -= dt;
+      const here = id === this.currentRoom;
+      if (before > CONFIG.ward.warn && this.wards[id] <= CONFIG.ward.warn && here && !this.wardWarned[id]) { this.wardWarned[id] = true; this.hud.toast('The ward is weakening'); }
+      if (this.wards[id] <= 0) { delete this.wards[id]; if (here) { this.hud.toast('The ward has faded. She can come back'); this.audio.whisper(null, 0.4); } }
     }
   }
 
@@ -739,8 +754,19 @@ class HorrorGame {
       this.battery = Math.min(100, this.battery + 60); inv.removeItem(it); this.audio.battery(); hud.setBattery(this.battery); hud.toast('Battery replaced');
     } else if (k === 'lighter') { this.lighterOn = !this.lighterOn; this.audio.click(); hud.toast(this.lighterOn ? 'Lighter lit' : 'Lighter out'); }
     else if (k === 'crucifix') {
-      if (near && near < 8) { gh.repel(7); it.charges--; hud.toast('It recoils from the cross'); if (it.charges <= 0) { inv.removeItem(it); hud.toast('The crucifix cracks'); } inv.emit('change'); }
-      else hud.toast('Nothing here to drive back');
+      // hold it up to her: she is cast out of this room, and the room is closed to her for a while
+      if (near && near < CONFIG.ward.crucifixRange && gh.banish()) {
+        this.wardRoom(this.currentRoom, CONFIG.ward.crucifix); it.charges--; this.fear.add(-12);
+        hud.toast('She is cast out of this room'); this.audio.say('[A shriek, then silence]');
+        if (it.charges <= 0) { inv.removeItem(it); hud.toast('The crucifix cracks'); } inv.emit('change');
+      } else hud.toast('Nothing here to drive back');
+    } else if (k === 'holywater') {
+      // sprinkled: the room is warded whether or not she is here; if she is, she is cast out
+      if (this.isWarded(this.currentRoom)) { hud.toast('This room is already warded'); return; }
+      const cast = gh.inPlayerRoom() && gh.banish();
+      this.wardRoom(this.currentRoom, CONFIG.ward.holywater); inv.removeItem(it); this.fear.add(cast ? -14 : -6);
+      this.audio.noise({ filter: 'highpass', f0: 3000, dur: 0.6, gain: 0.12, pink: true });
+      hud.toast(cast ? 'The holy water burns her. She is gone from this room' : 'You sprinkle the holy water. She cannot enter this room for now');
     } else if (k === 'locket') {
       if (near && near < 10) { gh.stun(4); inv.removeItem(it); hud.toast('The locket crumbles to dust'); } else hud.toast('The locket stays cold');
     } else if (k === 'mirror') {

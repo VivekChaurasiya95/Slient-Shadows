@@ -43,7 +43,8 @@ class Jumpscares {
   // (awake), so she never appears somewhere she could not be.
   ghostNear() {
     const g = this.game, gh = g.ghost;
-    if (gh.state === 'DORMANT' || gh.state === 'HUNT' || gh.scripted) return false;
+    if (gh.state === 'DORMANT' || gh.state === 'HUNT' || gh.scripted || gh.banishT > 0) return false;
+    if (g.isWarded(g.currentRoom)) return false;              // she cannot show herself in a warded room
     return gh.inPlayerRoom() || gh.hopsToPlayer() === 1;
   }
   inFrontOfPlayer(dist) {
@@ -276,7 +277,8 @@ Object.assign(Jumpscares.prototype, {
       // she comes for you from wherever she is: no appearing in the hall out of nothing
       const gh = g.ghost; if (gh.scripted) this.endScript(false);
       gh.state = 'NONE'; gh.dormantT = 0; gh.setState('PATROL');
-      gh.lastKnown = { room: 'corridor', x: g.camera.position.x, z: g.camera.position.z, t: g.clockT }; gh.startHunt();
+      gh.lastKnown = { room: 'corridor', x: g.camera.position.x, z: g.camera.position.z, t: g.clockT };
+      if (!g.isWarded('corridor')) gh.startHunt();          // a warded hall holds her back, even now
       g.screenFX.glitch(0.7);
     });
   },
