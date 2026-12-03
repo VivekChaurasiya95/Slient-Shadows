@@ -921,6 +921,27 @@ class HorrorGame {
     const gfx = $('menu-gfx'); if (gfx) { gfx.value = this.quality; gfx.addEventListener('change', () => this.setQuality(gfx.value)); }
     const fb = $('menu-vfb'); if (fb) { fb.value = Voice.fallback; fb.addEventListener('change', () => Voice.setFallback(fb.value)); }
     Voice.onStatus(() => this.paintVoiceStatus()); this.paintVoiceStatus();
+    // Narrator voice picker: browser voices, most human first. Natural/neural voices are marked.
+    const nv = $('menu-nvoice'), nt = $('btn-nvoice-test');
+    if (nv) {
+      const fill = () => {
+        const list = Narrator.choices();
+        nv.innerHTML = '';
+        const auto = document.createElement('option'); auto.value = ''; auto.textContent = T('Best available') + (list[0] ? ' (' + list[0].name.replace(/^Microsoft /, '').replace(/ - English.*$/, '') + ')' : ''); nv.appendChild(auto);
+        list.forEach(v => {
+          const o = document.createElement('option'); o.value = v.voiceURI;
+          o.textContent = (/natural|neural|google/i.test(v.name) ? '\u2605 ' : '') + v.name.replace(/^Microsoft /, '').replace(/ - English/, ' \u00b7') + ' (' + v.lang + ')';
+          nv.appendChild(o);
+        });
+        nv.value = list.some(v => v.voiceURI === Narrator.chosen) ? Narrator.chosen : '';
+      };
+      fill(); Narrator.onVoices(fill);
+      nv.addEventListener('change', () => Narrator.setChosen(nv.value));
+    }
+    if (nt) nt.addEventListener('click', e => {
+      e.preventDefault(); Narrator.stop();
+      Narrator.speak(T('Hollow Manor had been silent for forty-seven years.'), 'NARRATOR', { src: 'Hollow Manor had been silent for forty-seven years.' });
+    });
   }
   // The Options panel always says which voice you are getting: studio clips, or what the game fell back to
   paintVoiceStatus() {

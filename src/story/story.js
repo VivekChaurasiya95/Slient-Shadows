@@ -79,7 +79,8 @@ const Narrator = {
   enabled: true,
   volume: 1,
   profiles: {
-    NARRATOR: { rate: 0.84, pitch: 0.92, vol: 1 },   // slow and a little low: a storyteller, not an assistant DACRE: { rate: 0.92, pitch: 0.78, vol: 0.9, male: true },
+    // narrator: slow and a little low, a storyteller rather than an assistant
+    NARRATOR: { rate: 0.84, pitch: 0.92, vol: 1 }, DACRE: { rate: 0.92, pitch: 0.78, vol: 0.9, male: true },
     ROWAN: { rate: 0.98, pitch: 1.05, vol: 0.85 }, ELSPETH: { rate: 0.9, pitch: 1.3, vol: 0.8 },
     'DR. VENN': { rate: 0.9, pitch: 0.7, vol: 0.9, male: true }, JOSIAH: { rate: 0.85, pitch: 0.5, vol: 0.95, male: true },
     THOMAS: { rate: 0.95, pitch: 1.35, vol: 0.8 }, MARGARET: { rate: 0.86, pitch: 1.0, vol: 0.8 }
@@ -102,6 +103,7 @@ const Narrator = {
     if (/desktop|espeak|robot/i.test(n)) s -= 10;
     if (prof && (prof.male ? this.isMale(v) : this.isFemale(v))) s += 5;
     if (/^en[-_]GB/i.test(v.lang)) s += 2;          // an old English manor: a British voice suits it
+    else if (/^en[-_]US/i.test(v.lang)) s += 1;
     return s;
   },
   best(list, prof) { let b = null, bs = -1e9; list.forEach(v => { const s = this.score(v, prof); if (s > bs) { bs = s; b = v; } }); return b; },
