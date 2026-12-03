@@ -70,6 +70,7 @@ class HUD {
   }
   setHold(p) { this.el.hold.style.setProperty('--p', (p * 360).toFixed(0) + 'deg'); this.el.hold.classList.toggle('on', p > 0); }
   toast(msg, kind) {
+    if (this.game.replaying) return;
     if (!msg) return;
     const d = document.createElement('div'); d.className = 'toast' + (kind ? ' ' + kind : ''); d.textContent = T(msg); this.el.toasts.appendChild(d);
     requestAnimationFrame(() => d.classList.add('on'));
@@ -101,12 +102,14 @@ class HUD {
   }
   // a short banner when a mission step completes ("Electricity restored. New objective")
   objectiveDone(text) {
+    if (this.game.replaying) return;
     const b = this.el.objBanner; if (!b) return;
     b.textContent = T(text); b.classList.remove('on'); void b.offsetWidth; b.classList.add('on');
     clearTimeout(this.objBT); this.objBT = setTimeout(() => b.classList.remove('on'), 3200);
     if (this.game.audio.ready) this.game.audio.puzzle();
   }
   alert(text) {
+    if (this.game.replaying) return;
     const a = this.el.alert; a.textContent = T(text); a.classList.add('on'); clearTimeout(this.alertT);
     this.alertT = setTimeout(() => a.classList.remove('on'), 2600);
   }

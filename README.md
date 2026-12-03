@@ -12,6 +12,27 @@ npx http-server -p 8080
 
 The microphone and bodycam are optional. The game runs without either permission. Click the page to capture the mouse.
 
+## Multiplayer (co-op, up to four players)
+Solo play needs no server. For co-op, one player runs the server and everyone opens it in a browser:
+```
+npm install
+npm start
+```
+The server prints your addresses. Open `http://localhost:8080` yourself; friends on the same network open `http://<your-ip>:8080` (over the internet, forward port 8080 or host it somewhere). Then **Multiplayer** in the main menu:
+1. One player picks **Create a room** and shares the 5-letter room code.
+2. Everyone else types the code and picks **Join with the code**. Each player picks one of four investigators.
+3. The host picks the difficulty and voice mode and presses **Start the night**.
+
+How it plays:
+- Everyone builds the same house from the same seed. The host's browser runs the ghost and the clock; she hunts whoever is nearest, loudest or carrying the skull.
+- Each player has their own inventory, flashlight and nerves. Doors, drawers, the fuse box and the strongbox are shared. An item can be taken once, by whoever reaches it first. Notes and clues you find are copied to the whole team.
+- **Three lives each.** When she catches you, you lose a life and watch a teammate (Q / E switch) for 35 seconds, then respawn in the hall with a few seconds of protection. With no lives left you keep watching and talking. The night is lost when nobody is standing and nobody has a life left, or at dawn.
+- **The skull.** Whoever lifts it wakes the house for everybody and becomes the one she wants. If the carrier falls, the skull passes to the nearest teammate who is still up. The team wins when the carrier gets out of the front door.
+- **Voice chat** (turn it on in the lobby, M mutes): teammates in your room are loud, through a door they are muffled, further away they are silent. Radio mode lets everyone hear everyone. Your voice is also noise: the ghost hears it exactly like a footstep or a door, so whisper.
+- In co-op there are no flashback cutscenes (nobody stands frozen while the others are in the dark), no scripted body scares, and the game does not pause for the others if you press Esc.
+
+The server (`server/server.js`) only serves the game files and relays messages between the players of one room. `npm run test:server` checks it.
+
 ## Story
 
 Every play starts with the story sequence (the Hollow family, the 1898 ritual, the job, and Dacre's opening radio call). The **first time** it plays it cannot be skipped. Once you have watched it to the end it is remembered in `localStorage` (key `silentshadows.storySeen.v1`) and later plays show a **Skip story** button (Escape also skips). Clear that key to see the unskippable version again.

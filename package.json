@@ -1,0 +1,17 @@
+{
+  "name": "silent-shadows",
+  "version": "2.1.0",
+  "description": "Silent Shadows: The Samhain Extraction. First-person stealth horror, solo or co-op for up to four players.",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "start": "node server/server.js",
+    "test:server": "node server/server-test.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

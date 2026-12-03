@@ -151,7 +151,7 @@ class Hiding {
     const g = this.game, gh = g.ghost;
     this.busy = true; g.inputLocked = true; g.interact.cancelPending();
     // seen going in? then this spot cannot protect you
-    spot.compromised = !!(gh.inPlayerRoom() && gh.state !== 'DORMANT' && (gh.sees || (gh.state === 'HUNT' && gh.distToPlayer() < 5)));
+    spot.compromised = !!(gh.inPlayerRoom() && gh.state !== 'DORMANT' && (gh.seesMe() || (gh.state === 'HUNT' && gh.distToPlayer() < 5)));
     const cam = g.camera.position, from = { x: cam.x, y: cam.y, z: cam.z, yaw: g.euler.y, pitch: g.euler.x };
     const mid = { x: spot.front.x, y: g.eyeHeight(), z: spot.front.z, yaw: spot.yaw + Math.PI, pitch: 0 };
     const to = { x: spot.slot.x, y: spot.slot.y, z: spot.slot.z, yaw: spot.yaw, pitch: 0 };

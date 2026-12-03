@@ -28,6 +28,7 @@ function makeSpotItem(world, room, spot, desc, parent, lx, ly, lz) {
     prompt: () => itemPrompt(item),
     onInteract: () => wi.pickUp()
   });
+  wi.interactable.wi = wi;
   spot.items.push(wi);
   return wi;
 }

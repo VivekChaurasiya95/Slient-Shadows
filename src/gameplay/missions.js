@@ -281,10 +281,14 @@ class MissionSystem {
     const p = g.camera.position;
     if (g.scares.saved) g.scares.endScript(false);
     // the seal calls her: she comes to you from wherever she is in the house, through the doors
-    gh.scripted = false; gh.state = 'NONE'; gh.dormantT = 0; gh.setState('PATROL');
-    gh.lastKnown = { room: g.currentRoom, x: p.x, z: p.z, t: g.clockT };
+    const mp = !!(g.net && g.net.active), mine = !mp || g.net.isHost;          // in co-op only the host moves the ghost
+    if (mine) {
+      gh.scripted = false; gh.state = 'NONE'; gh.dormantT = 0; gh.setState('PATROL');
+      if (mp) { gh.refreshTarget(); const cr = g.world.rooms.crypt; gh.lastKnown = { room: 'crypt', x: cr.cx, z: cr.cz, t: g.clockT }; }
+      else gh.lastKnown = { room: g.currentRoom, x: p.x, z: p.z, t: g.clockT };
+    }
     g.audio.roar(); g.hud.alert('Survive');
-    gh.startHunt();
+    if (mine) gh.startHunt();
   }
 
   // ---- symbols above doorways ---------------------------------------------------------------------

@@ -24,6 +24,8 @@ Object.assign(Ghost.prototype, {
     this.entering = 0; this.dormantT = 0; this.sinceNear = 0; this.lastNoise = null;
     this.speedMul = 1; this.huntT = 0; this.resist = 0; this.wResist = 0; this.lightSlow = 1; this.revealT = 0; this.inLight = false;
     this.banishT = 0;
+    this.tg = { id: 0, x: 0, z: 0, room: 'corridor', hiding: null, flash: true, crouch: false, local: true };   // the player she is thinking about
+    this.puppet = false; this.banishRoom = null; this.tgId = 0;
     this.relicChase = false; this.relicT = 0; this.relicPhase = 0; this.relicFlags = {}; this.relicPulseT = 0;
   },
 
@@ -37,15 +39,15 @@ Object.assign(Ghost.prototype, {
     // start in the room farthest from the player
     let far = null, best = -1;
     Object.keys(g.world.rooms).forEach(id => {
-      if (id === g.currentRoom || g.world.rooms[id].role === 'safe') return;
-      const p = W.roomPath(id, g.currentRoom, g.unlocked); if (p && p.length > best) { best = p.length; far = id; }
+      if (id === this.tg.room || g.world.rooms[id].role === 'safe') return;
+      const p = W.roomPath(id, this.tg.room, g.unlocked); if (p && p.length > best) { best = p.length; far = id; }
     });
-    this.state = 'NONE'; this.spawnIn(far || (g.currentRoom === 'corridor' ? 'parlor' : 'corridor'));
+    this.state = 'NONE'; this.spawnIn(far || (this.tg.room === 'corridor' ? 'parlor' : 'corridor'));
     this.setState('DORMANT'); this.dormantT = 999;
   },
   tickRelicChase(dt) {
     // standing in a warded room holds her back: the chase clock waits until the ward fades or you leave
-    if (this.game.isWarded(this.game.currentRoom)) return;
+    if (this.game.isWarded(this.tg.room)) return;
     const g = this.game, R = CONFIG.relicChase, F = this.relicFlags, T = (this.relicT += dt);
     const beat = (k, at, fn) => { if (T >= at && !F[k]) { F[k] = true; fn(); } };
     if (this.relicPhase === 0) {
@@ -58,8 +60,8 @@ Object.assign(Ghost.prototype, {
         this.relicPhase = 1; this.relicPulseT = 0;
         if (this.state === 'DORMANT') {
           g.audio.roar(); g.hud.alert('It is coming'); g.fear.add(12);
-          this.lastKnown = { room: g.currentRoom, x: this.px(), z: this.pz(), t: g.clockT };
-          this.setState('SUSPICIOUS'); this.dwellT = 0; this.goTo(g.currentRoom, this.px(), this.pz());
+          this.lastKnown = { room: this.tg.room, x: this.px(), z: this.pz(), t: g.clockT };
+          this.setState('SUSPICIOUS'); this.dwellT = 0; this.goTo(this.tg.room, this.px(), this.pz());
         }
       }
       return;
@@ -69,16 +71,16 @@ Object.assign(Ghost.prototype, {
       beat('c2', R.grace + 30, () => { g.flickerLights(1.5); g.story.say('N12'); });
       const k = clamp((T - R.grace) / (R.hunt - R.grace), 0, 1);
       this.relicPulseT -= dt;
-      if (this.relicPulseT <= 0 && !g.hiding.active && (this.state === 'PATROL' || this.state === 'SEARCH' || this.state === 'SUSPICIOUS')) {
+      if (this.relicPulseT <= 0 && !this.tg.hiding && (this.state === 'PATROL' || this.state === 'SEARCH' || this.state === 'SUSPICIOUS')) {
         this.relicPulseT = R.pulseSlow + (R.pulseFast - R.pulseSlow) * k;
-        this.lastKnown = { room: g.currentRoom, x: this.px(), z: this.pz(), t: g.clockT };
+        this.lastKnown = { room: this.tg.room, x: this.px(), z: this.pz(), t: g.clockT };
         if (this.state !== 'SUSPICIOUS') this.setState('SUSPICIOUS');
-        this.dwellT = 0; this.goTo(g.currentRoom, this.px(), this.pz());
+        this.dwellT = 0; this.goTo(this.tg.room, this.px(), this.pz());
       }
       if (T >= R.hunt) {
         this.relicPhase = 2;
-        if (!g.hiding.active && this.state !== 'HUNT' && this.state !== 'STUNNED' && this.state !== 'REPELLED') {
-          this.lastKnown = { room: g.currentRoom, x: this.px(), z: this.pz(), t: g.clockT };
+        if (!this.tg.hiding && this.state !== 'HUNT' && this.state !== 'STUNNED' && this.state !== 'REPELLED') {
+          this.lastKnown = { room: this.tg.room, x: this.px(), z: this.pz(), t: g.clockT };
           g.story.say('N13'); this.startHunt();
         }
       }
@@ -86,9 +88,9 @@ Object.assign(Ghost.prototype, {
     }
     // phase 2: if she loses you, she keeps pulling toward you instead of giving up for long
     this.relicPulseT -= dt;
-    if (this.relicPulseT <= 0 && !g.hiding.active && (this.state === 'PATROL' || this.state === 'SEARCH')) {
+    if (this.relicPulseT <= 0 && !this.tg.hiding && (this.state === 'PATROL' || this.state === 'SEARCH')) {
       this.relicPulseT = R.pulseFast;
-      this.lastKnown = { room: g.currentRoom, x: this.px(), z: this.pz(), t: g.clockT };
+      this.lastKnown = { room: this.tg.room, x: this.px(), z: this.pz(), t: g.clockT };
       this.startHunt();
     }
   },
@@ -112,7 +114,16 @@ Object.assign(Ghost.prototype, {
     this.path = []; this.routeDoors = [];
   },
 
-  inPlayerRoom() { return this.roomId === this.game.currentRoom; },
+  inPlayerRoom() { return this.roomId === this.game.currentRoom; },          // the LOCAL player (sound, light, screen effects)
+  inTargetRoom() { return this.roomId === this.tg.room; },                    // the player she is after (decisions)
+  distToTarget() { return this.inTargetRoom() ? dist2D(this.x, this.z, this.tg.x, this.tg.z) : 999; },
+  localTarget() {
+    const g = this.game, t = this._lt || (this._lt = { id: 0, local: true }), c = g.camera.position;
+    t.id = g.net && g.net.id ? g.net.id : 0; t.x = c.x; t.z = c.z; t.room = g.currentRoom; t.hiding = g.hiding.active || null; t.flash = g.flashlightOn; t.crouch = g.isCrouching;
+    return t;
+  },
+  // Solo: you. Co-op host: the best of every living player (see Net.pickTarget).
+  refreshTarget() { const g = this.game; this.tg = (g.net && g.net.active) ? g.net.pickTarget(this) : this.localTarget(); this.tgId = this.tg.id; },
   setState(s) {
     if (this.state === s) return;
     // leaving a hiding-place check: release the spot so it can be checked again later
@@ -121,9 +132,9 @@ Object.assign(Ghost.prototype, {
   },
   onState(s) {
     const g = this.game;
-    if (s === 'HUNT') { this.huntT = 0; g.audio.setChase(true); this.formTarget = 2; this.eyeColor.setHex(0xff2a2a); this.P.arms = 0.7; }
+    if (s === 'HUNT') { this.huntT = 0; if (!(g.net && g.net.active)) g.audio.setChase(true); this.formTarget = 2; this.eyeColor.setHex(0xff2a2a); this.P.arms = 0.7; }
     else {
-      if (this.state !== 'STUNNED') g.audio.setChase(false);
+      if (this.state !== 'STUNNED' && !(g.net && g.net.active)) g.audio.setChase(false);
       this.eyeColor.setHex(s === 'SUSPICIOUS' || s === 'SEARCH' ? 0xffb050 : 0xa8e8ff);
       if (s !== 'STUNNED') this.P.arms = 0;
       this.formTarget = (s === 'PATROL' || s === 'DORMANT') ? 0.85 : 1.2; if (s !== 'STUNNED' && s !== 'REPELLED') { this.P.crawl = 0; this.P.jaw = 0; this.P.scream = 0; }
@@ -131,8 +142,8 @@ Object.assign(Ghost.prototype, {
   },
 
   // ---- player helpers -----------------------------------------------------
-  px() { return this.game.camera.position.x; }, pz() { return this.game.camera.position.z; },
-  distToPlayer() { return this.inPlayerRoom() ? dist2D(this.x, this.z, this.px(), this.pz()) : 999; },
+  px() { return this.tg.x; }, pz() { return this.tg.z; },
+  distToPlayer() { const c = this.game.camera.position; return this.inPlayerRoom() ? dist2D(this.x, this.z, c.x, c.z) : 999; },
 
   // Rough number of room hops to the player (for presence and noise)
   hopsToPlayer() {
@@ -149,12 +160,12 @@ Object.assign(Ghost.prototype, {
 
   // ---- sight ---------------------------------------------------------------
   updateSight(dt) {
-    const g = this.game, hid = g.hiding.active;
+    const g = this.game, hid = this.tg.hiding;
     let see = false;
-    if (this.inPlayerRoom() && !this.scripted && !(this.state === 'STUNNED')) {
-      const d = this.distToPlayer();
+    if (this.inTargetRoom() && !this.scripted && !(this.state === 'STUNNED')) {
+      const d = this.distToTarget();
       // a lit room shows you to her from further away
-      let range = this.cfg.sight * (g.flashlightOn ? 1.15 : 0.85) * (g.isCrouching ? 0.65 : 1) * (this.inLight ? CONFIG.light.sightBoost : 1);
+      let range = this.cfg.sight * (this.tg.flash ? 1.15 : 0.85) * (this.tg.crouch ? 0.65 : 1) * (this.inLight ? CONFIG.light.sightBoost : 1);
       if (hid && !hid.compromised) range = 0;
       if (hid && hid.compromised) range = 99;
       if (d < range) {
@@ -166,7 +177,7 @@ Object.assign(Ghost.prototype, {
     if (see) {
       this.lastSeenT = g.clockT; this.lostT = 0;
       this.lastKnown = { room: this.roomId, x: this.px(), z: this.pz(), t: g.clockT };
-      this.noticeT += dt * (this.distToPlayer() < 4 ? 2.4 : 1);
+      this.noticeT += dt * (this.distToTarget() < 4 ? 2.4 : 1);
       if (this.noticeT > 0.5 && (this.state === 'PATROL' || this.state === 'SUSPICIOUS' || this.state === 'SEARCH' || this.state === 'DORMANT')) this.startHunt();
     } else { this.noticeT = Math.max(0, this.noticeT - dt * 0.8); this.lostT += dt; }
   },
@@ -174,10 +185,26 @@ Object.assign(Ghost.prototype, {
   startHunt() {
     if (this.state === 'HUNT' || this.state === 'STUNNED' || this.state === 'REPELLED') return;
     this.checking = null; this.setState('HUNT');
-    this.game.audio.roar(); this.game.fear.add(18);
-    this.game.hud.alert('It has seen you');
-    this.game.story.onHunt();
+    this.huntFx(this.tgId);
+    const N = this.game.net; if (N && N.active && N.isHost) N.toAll('evt', { e: 'hunt', tg: this.tgId, r: this.roomId });
     this.path = []; this.routeDoors = [];
+  },
+  // what a hunt starting feels like. Everyone hears her roar; the one she is after is told, and is afraid.
+  huntFx(targetId) {
+    const g = this.game, N = g.net, me = !(N && N.active) || targetId === N.id;
+    g.audio.roar();
+    if (me) { g.fear.add(18); g.hud.alert('It has seen you'); g.story.onHunt(); }
+    else if (N && N.active) { const p = N.peers.get(targetId); if (p && !g.isDead) g.hud.toast(T('{name} has been seen', { name: p.name })); g.fear.add(6); }
+  },
+  // a sound from her body, heard in the room it comes from. The host plays it and tells everyone else.
+  sfx(name) {
+    const N = this.game.net; this.localSfx(name);
+    if (N && N.active && N.isHost) N.toAll('evt', { e: 'sfx', n: name, r: this.roomId, x: this.x, z: this.z });
+  },
+  localSfx(name, room, x, z) {
+    const g = this.game; if ((room || this.roomId) !== g.currentRoom) return;
+    const pos = { x: x === undefined ? this.x : x, y: 1.4, z: z === undefined ? this.z : z };
+    if (name === 'growl') g.audio.growl(pos); else if (name === 'shriek') g.audio.shriek(); else if (name === 'stun') g.audio.stun();
   },
 
   // ---- hearing ---------------------------------------------------------------
@@ -206,7 +233,7 @@ Object.assign(Ghost.prototype, {
     this.lastKnown = { room: n.room, x: n.x, z: n.z, t: this.game.clockT };
     this.setState('SUSPICIOUS');
     this.goTo(n.room, n.x, n.z);
-    if (this.inPlayerRoom()) { this.game.audio.growl({ x: this.x, y: 1.4, z: this.z }); }
+    this.sfx('growl');
   },
 
   // ---- movement ----------------------------------------------------------------
@@ -215,8 +242,9 @@ Object.assign(Ghost.prototype, {
 
   // Crucifix / holy water: she shrieks, comes apart, and is gone from this room. She re-forms in the
   // room furthest from you and stays quiet for a while; the ward keeps her out of this room.
-  banish() {
-    const g = this.game;
+  banish(room) {
+    const g = this.game; this.banishRoom = room || g.currentRoom;
+    if (this.puppet) { if (this.state === 'DORMANT') return false; g.net.toHost('banish', { r: this.banishRoom }); return true; }
     if (this.banishT > 0 || this.scripted || this.state === 'DORMANT') return false;
     if (this.checking) { this.checking.spot.ghostHere = false; this.checking = null; }
     this.setState('REPELLED'); this.repelT = 99; this.path = []; this.routeDoors = []; this.goal = null;
@@ -233,7 +261,7 @@ Object.assign(Ghost.prototype, {
   },
   // She re-forms in the room furthest from the player, calm and quiet for a while
   reappearFar() {
-    const g = this.game, here = g.currentRoom;
+    const g = this.game, here = this.banishRoom || this.tg.room;
     let far = null, best = -1;
     Object.keys(g.world.rooms).forEach(id => {
       if (id === here || g.isWarded(id) || g.world.rooms[id].role === 'safe') return;
@@ -340,13 +368,18 @@ Object.assign(Ghost.prototype, {
       this.path.unshift({ x: a[0], z: a[1] });
       this.x = th[0]; this.z = th[1];
     }
+    const N = g.net; if (N && N.active && N.isHost) { N.syncDoor(door); N.syncDoor(pair); }
   },
 
   // Called by the game when the player walks into another room
-  onPlayerRoomChange(from, to) {
+  onPlayerRoomChange(from, to, who) {
+    if (!this.aiEnabled) return;                                  // a puppet follows the host
+    if (who && who.id !== this.tgId) return;                      // only the player she is after leads her through a door
+    if (!who && this.game.net && this.game.net.active && this.tgId !== this.game.net.id) return;
     if (this.state === 'HUNT' && this.roomId === from && (this.game.clockT - this.lastSeenT) < 3) {
       const door = Object.values(this.game.world.doors).find(d => d.room.id === from && d.pair && d.pair.room.id === to);
-      this.lastKnown = { room: to, x: this.game.camera.position.x, z: this.game.camera.position.z, t: this.game.clockT };
+      const at = who || this.game.camera.position;
+      this.lastKnown = { room: to, x: at.x, z: at.z, t: this.game.clockT };
       this.goTo(to, this.lastKnown.x, this.lastKnown.z);
       if (door) this.openT = 0.4;
     }
@@ -363,7 +396,11 @@ Object.assign(Ghost.prototype, {
     this.group.position.set(this.x, this.groundY || 0, this.z);
     this.group.rotation.y = this.yaw;
     this.animate(dt);
-    if (!this.aiEnabled || this.scripted || g.isDead || g.hasWon) return;
+    const N = g.net, mp = !!(N && N.active);
+    if (this.puppet) { this.puppetStep(dt); return; }
+    if (!this.aiEnabled || this.scripted || (g.isDead && !mp) || g.hasWon) return;
+    this.refreshTarget();
+    if (mp) g.audio.setChase(this.chaseWanted());
     if (this.banishT > 0) { this.tickBanish(dt); return; }
     this.stateT += dt; this.stunCd -= dt; this.safeT -= dt;
     this.resist = Math.max(0, this.resist - dt * CONFIG.beam.resistDecay);
@@ -372,7 +409,7 @@ Object.assign(Ghost.prototype, {
     this.inLight = !!(g.power && (g.power.isLit(this.roomId) || (g.combat && g.combat.flareLit(this.roomId))));
     this.lightSlow = this.inLight && this.state === 'HUNT' ? CONFIG.light.huntSlow : 1;
     if (this.revealT > 0) this.revealT -= dt;
-    this.sinceNear = this.distToPlayer() < 9 ? 0 : this.sinceNear + dt;
+    this.sinceNear = this.distToTarget() < 9 ? 0 : this.sinceNear + dt;
     const stage = g.stage, speedMul = (1 + stage * 0.07) * (g.midnight ? CONFIG.midnight.speed : 1);
     // after midnight the house tells her roughly where you are, every minute or so
     if (g.midnight) this.senseHouse(dt);
@@ -394,9 +431,16 @@ Object.assign(Ghost.prototype, {
     this.P.headTilt = damp(this.P.headTilt, 0, 0.8, dt);
     // in the dark she is harder to make out until she is on you; a flare drags her into view
     if (this.revealT > 0) this.formTarget = Math.max(this.formTarget, 1.5);
-    else if (!this.inLight && this.inPlayerRoom() && (this.state === 'PATROL' || this.state === 'SUSPICIOUS') && this.distToPlayer() > 3) this.formTarget = Math.min(this.formTarget, 0.7);
-    // death by contact
-    if (this.inPlayerRoom() && !g.hiding.active && this.state === 'HUNT' && this.distToPlayer() < 1.15 && this.room.lineClear(this.x, this.z, this.px(), this.pz(), 0.1)) g.scares.death('ghost');
+    else if (!this.inLight && this.inTargetRoom() && (this.state === 'PATROL' || this.state === 'SUSPICIOUS') && this.distToTarget() > 3) this.formTarget = Math.min(this.formTarget, 0.7);
+    // death by contact: whoever she is hunting and has caught
+    if (this.state === 'HUNT') this.checkKills();
+  },
+  checkKills() {
+    const g = this.game, N = g.net, list = N && N.active ? N.targets() : [this.localTarget()];
+    for (const t of list) {
+      if (t.room !== this.roomId || t.hiding || dist2D(this.x, this.z, t.x, t.z) >= 1.15 || !this.room.lineClear(this.x, this.z, t.x, t.z, 0.1)) continue;
+      if (t.local) g.scares.death('ghost'); else N.killPeer(t.id, 'ghost');
+    }
   },
 
   // Midnight rule: she feels you. Not an instant hunt, but she comes to where you were.
@@ -406,10 +450,10 @@ Object.assign(Ghost.prototype, {
     this.senseT = (this.senseT === undefined ? 20 : this.senseT) - dt;
     if (this.senseT > 0) return;
     this.senseT = 65 + g.rand() * 30;
-    if (g.hiding.active || this.scripted || g.isWarded(g.currentRoom) || (this.state !== 'PATROL' && this.state !== 'SEARCH' && this.state !== 'SUSPICIOUS')) return;
-    this.lastKnown = { room: g.currentRoom, x: this.px(), z: this.pz(), t: g.clockT };
-    this.setState('SUSPICIOUS'); this.dwellT = 0; this.goTo(g.currentRoom, this.px(), this.pz());
-    g.hud.toast('Something turns toward you'); g.fear.add(6);
+    if (this.tg.hiding || this.scripted || g.isWarded(this.tg.room) || (this.state !== 'PATROL' && this.state !== 'SEARCH' && this.state !== 'SUSPICIOUS')) return;
+    this.lastKnown = { room: this.tg.room, x: this.px(), z: this.pz(), t: g.clockT };
+    this.setState('SUSPICIOUS'); this.dwellT = 0; this.goTo(this.tg.room, this.px(), this.pz());
+    if (this.tg.local) { g.hud.toast('Something turns toward you'); g.fear.add(6); } else if (g.net && g.net.active) g.net.toPeer(this.tgId, 'evt', { e: 'sense' });
   },
 
   // Flashlight stun: aim the beam at it within 9m, with line of sight
@@ -430,7 +474,8 @@ Object.assign(Ghost.prototype, {
     const dur = Math.max(B.minStun, this.cfg.stun * (1 - this.resist));
     this.resist = Math.min(B.resistMax, this.resist + B.resistGain);
     g.hud.toast(g.battery < B.cost ? 'The beam is nearly spent' : 'The beam burns through the battery');
-    this.stun(dur);
+    if (this.puppet) { g.net.toHost('hit', { kind: 'beam', sec: dur, r: g.currentRoom }); this.stunCd = dur + 6; g.audio.stun(); g.cameraShake(0.2); }
+    else this.stun(dur);
   },
 
   stun(sec) {
@@ -445,15 +490,16 @@ Object.assign(Ghost.prototype, {
   },
   // Weapons: stun (bat, pistol) or drive her back (crowbar, flare). Never kills her.
   // Each hit makes the next weaker for a while. Returns true on effect, 'reeling' if already reeling.
-  weaponHit(kind, sec) {
-    const g = this.game, R = CONFIG.weapons.resist;
-    if (this.state === 'DORMANT' || this.scripted || !this.inPlayerRoom()) return false;
+  weaponHit(kind, sec, room) {
+    const g = this.game, R = CONFIG.weapons.resist, N = g.net;
+    if (this.puppet) { if (this.state === 'DORMANT' || !this.inPlayerRoom()) return false; N.toHost('hit', { kind, sec, r: g.currentRoom }); g.fear.add(-6); return true; }
+    if (this.state === 'DORMANT' || this.scripted || this.roomId !== (room || g.currentRoom)) return false;
     if (this.state === 'STUNNED' || this.state === 'REPELLED') return 'reeling';
     const dur = Math.max(R.min, sec * (1 - this.wResist));
     this.wResist = Math.min(R.max, this.wResist + R.gain);
     if (kind === 'crowbar' || kind === 'flare') this.repel(dur); else this.stun(dur);
     if (kind === 'flare') this.revealT = dur;
-    g.fear.add(-6); g.story.onGhostHit(); if (g.missions) g.missions.onGhostHit();
+    if (!room) { g.fear.add(-6); g.story.onGhostHit(); if (g.missions) g.missions.onGhostHit(); }
     return true;
   },
   tickStunned(dt) {
@@ -488,12 +534,12 @@ Object.assign(Ghost.prototype, {
     if (!reach.length) return null;
     // the longer it has been since it was near you, the more it drifts toward your room
     const bias = clamp(this.sinceNear / 45, 0, 1) * 0.65 * this.cfg.aggression;
-    const target = this.game.rand() < bias ? (reach.find(r => r.id === g.currentRoom) || reach[0]) : reach[Math.floor(this.game.rand() * reach.length)];
+    const target = this.game.rand() < bias ? (reach.find(r => r.id === this.tg.room) || reach[0]) : reach[Math.floor(this.game.rand() * reach.length)];
     const pts = target.waypoints, p = pts[Math.floor(this.game.rand() * pts.length)] || { x: target.cx, z: target.cz };
     return { room: target.id, x: p.x, z: p.z };
   },
   tickPatrol(dt, speed) {
-    this.formTarget = this.distToPlayer() < 7 ? 1 : 0.5;
+    this.formTarget = this.distToTarget() < 7 ? 1 : 0.5;
     if (this.dwellT > 0) {
       this.dwellT -= dt; this.P.headYaw = Math.sin(this.time * 0.7) * 0.5; this.P.headTilt = Math.sin(this.time * 0.4) * 0.3;
       if (this.dwellT <= 0) this.P.headYaw = 0;
@@ -543,7 +589,7 @@ Object.assign(Ghost.prototype, {
     this.huntSpeedNow = speed;
     const lk = this.lastKnown;
     if (!lk) { this.beginSearch(8); return; }
-    if (this.inPlayerRoom() && this.sees) {
+    if (this.inTargetRoom() && this.sees) {
       if (this.repathT <= 0) { this.path = this.room.nav.findPath(this.x, this.z, this.px(), this.pz()); this.routeDoors = []; this.goal = { room: this.roomId, x: this.px(), z: this.pz() }; this.repathT = 0.3; }
       this.moveAlong(dt, speed);
     } else {
@@ -566,7 +612,7 @@ Object.assign(Ghost.prototype, {
     if (this.checking) { this.tickCheck(dt, speed); return; }
     if (this.path.length || this.routeDoors.length) { this.followRoute(dt, speed); return; }
     this.searchT -= dt; this.P.headYaw = Math.sin(this.time * 1.8) * 0.9;
-    if (this.searchT > 0 && this.dwellT <= 0 && this.checksLeft > 0 && this.inPlayerRoom()) {
+    if (this.searchT > 0 && this.dwellT <= 0 && this.checksLeft > 0 && this.inTargetRoom()) {
       const spot = this.game.hiding.pickSpotToCheck(this);
       if (spot) { this.checking = { spot, phase: 'walk', t: 0 }; this.checksLeft--; this.goTo(this.roomId, spot.front.x, spot.front.z); return; }
       this.checksLeft = 0;
@@ -583,6 +629,8 @@ Object.assign(Ghost.prototype, {
     if (c.phase === 'sniff') {
       this.P.headTilt = 0.4; this.P.headYaw = Math.sin(this.time * 2) * 0.3;
       if (h.active === spot && (h.noise() > 0.28 || spot.compromised)) { h.foundBy(this, spot); this.checking = null; return; }
+      const N = this.game.net, hider = N && N.active ? N.hiderAt(spot) : null;
+      if (hider && (hider.hn > 0.28 || hider.hc)) { N.killPeer(hider.id, 'hiding', spot.def.id); this.checking = null; spot.ghostHere = false; return; }
       if (c.t > c.dur) { c.phase = 'peek'; c.t = 0; h.startPeek(this, spot); }
       return;
     }

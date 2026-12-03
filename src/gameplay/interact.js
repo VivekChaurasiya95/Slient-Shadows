@@ -32,7 +32,11 @@ class Interactable {
     if (this.room) this.room.rayDirty = true;
   }
   prompt() { return this.promptFn(this); }
-  activate(info) { this.onInteract(info || {}, this); }
+  activate(info) {
+    const N = this.game.net;
+    if (N && N.active && !(info && info.remote)) { N.guardedActivate(this, info || {}); return; }   // co-op: tell the others too
+    this.onInteract(info || {}, this);
+  }
   setFocus(on) { this.focused = on; }
   update(dt) {
     const target = this.focused ? 1 : 0;
@@ -72,6 +76,7 @@ class Openable extends Interactable {
   snap(open) { this.game.tweens.cancel('op:' + this.id); this.st = open ? 'open' : 'closed'; this.setT(open ? 1 : 0); }
   jam(sec) { this.jamT = Math.max(this.jamT, sec); }
   go(open, slow, byGhost) {
+    if (byGhost && this.game.net && this.game.net.active && !this.game.replaying) this.game.net.ghostDoor(this, open, slow);
     if (open && (this.lock || this.jamT > 0)) return false;
     const target = open ? 1 : 0;
     if ((open && this.st === 'open') || (!open && this.st === 'closed')) return false;

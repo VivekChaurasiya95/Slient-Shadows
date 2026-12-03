@@ -196,8 +196,8 @@ class StoryDirector {
     this.fired = {}; this.t = 0; this.idleT = 0; this.corridorStillT = 0; this.lastPos = null; this.midnight = false; this.keyCount = 0; this.noteCount = 0; this.started = false;
   }
   once(id) { if (this.fired[id]) return false; this.fired[id] = true; return true; }
-  say(id) { if (STORY.lines[id] && this.once(id)) this.game.hud.say(STORY.lines[id]); }
-  forceSay(id) { if (STORY.lines[id]) this.game.hud.say(STORY.lines[id]); }
+  say(id) { if (this.game.replaying) return; if (STORY.lines[id] && this.once(id)) this.game.hud.say(STORY.lines[id]); }
+  forceSay(id) { if (this.game.replaying) return; if (STORY.lines[id]) this.game.hud.say(STORY.lines[id]); }
 
   // The scripted opening: the door slams, a chain falls (S-002), then the tutorial lines
   start() {

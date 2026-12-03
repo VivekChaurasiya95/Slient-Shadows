@@ -36,6 +36,7 @@ class HorrorGame {
     this.tweens = new Tweens();
     this.audio = new AudioEngine(this);
     this.voice = Voice; Voice.attach(this);
+    this.net = Net; Net.attach(this); this.replaying = false; this.mpLives = NET_CFG.lives; this.mpShieldUntil = 0; this.mpSpectating = false;
     this.inventory = new Inventory(this);
     this.hud = new HUD(this);
     this.world = new World(this);
@@ -271,14 +272,14 @@ class HorrorGame {
   pause(releaseLock) {
     if (this.paused || !this.isPlaying || this.isDead || this.hasWon || this.cinema.active) return;
     this.paused = true; this.keys = {}; this.interact.cancelPending();
-    if (this.audio.ctx) this.audio.ctx.suspend();
+    if (this.audio.ctx && !(this.net && this.net.active)) this.audio.ctx.suspend();
     Voice.pause();
     this.paintPause();
     this.hud.showModal(document.getElementById('pause-modal'));
     if (releaseLock && document.pointerLockElement) document.exitPointerLock();
   }
   paintPause() {
-    document.getElementById('pause-sub').textContent = T('Nothing moves while you are away');
+    document.getElementById('pause-sub').textContent = T(this.net && this.net.active ? 'The night goes on without you. Be quick' : 'Nothing moves while you are away');
     document.getElementById('pause-stats').textContent = T('Time') + '  ' + document.getElementById('hud-clock').textContent + '\n' + T('Seed') + '  ' + this.seed;
   }
   resume() {
@@ -364,7 +365,9 @@ class HorrorGame {
   // Everything that makes sound feeds the ghost's hearing model
   makeNoise(x, z, roomId, loud, type, byGhost) {
     if (byGhost || !this.ghost) return;
+    if (this.replaying) return;                                   // somebody else's action replayed here: they already told the host
     if (type === 'step' || type === 'door' || type === 'thrown' || type === 'gasp') this.noiseDisplay = Math.max(this.noiseDisplay || 0, loud * 55);
+    if (this.net && this.net.active) { this.net.noise(x, z, roomId, loud, type); return; }   // co-op: the host's ghost does the listening
     this.ghost.hear({ x, z, room: roomId, loud, type });
   }
 
@@ -387,26 +390,31 @@ class HorrorGame {
   }
 
   step(dt) {
-    if (this.paused || (this.cinema && this.cinema.active)) return;
+    const mp = !!(this.net && this.net.active);
+    if ((this.paused && !mp) || (this.cinema && this.cinema.active)) return;     // in co-op the night does not wait for one player
     this.time += dt;
-    const playing = this.isPlaying && !this.isDead && !this.hasWon;
-    if (playing) { this.clockT += dt; }
+    const alive = this.isPlaying && !this.isDead && !this.hasWon;
+    const world = this.isPlaying && !this.hasWon && (alive || mp);              // ...and goes on while you are down
+    if (world) { this.clockT += dt; }
     this.tweens.update(dt);
     if (!this.room) return;
-    if (playing) {
-      this.updateMovement(dt);
-      this.updateStage();
-      this.story.update(dt); this.updateClock(); this.updateNight(); this.updateRoomCutscene();
-      this.interact.update(dt);
-      this.hiding.update(dt);
-      this.updateLooseItems(dt);
-      this.updateMicrophone(dt);
-      this.checkExitApproach();
-      this.updateWards(dt); this.updateResupply(dt);
-      this.director.update(dt);
-      this.fear.update(dt);
-      this.missions.update(dt);
+    if (world) {
+      this.updateStage(); this.updateClock(); this.updateNight(); this.updateWards(dt);
+      if (alive) {
+        this.updateMovement(dt);
+        this.story.update(dt); this.updateRoomCutscene();
+        this.interact.update(dt);
+        this.hiding.update(dt);
+        this.updateLooseItems(dt);
+        this.updateMicrophone(dt);
+        this.checkExitApproach();
+        this.updateResupply(dt);
+        this.director.update(dt);
+        this.fear.update(dt);
+        this.missions.update(dt);
+      } else if (this.mpSpectating) this.mpSpectate(dt);
     }
+    if (mp) this.net.update(dt);
     this.ghost.update(dt);
     this.power.update(dt);
     this.combat.update(dt);
@@ -500,6 +508,7 @@ class HorrorGame {
     this.fear.add(12); this.updateObjective();
   }
   triggerDawn() {
+    if (this.net && this.net.active) { this.mpTeamOver('dawn'); return; }
     if (this.isDead || this.hasWon) return;
     this.isDead = true; this.inputLocked = true; this.audio.setChase(false); this.hud.clearRadio();
     this.hud.fade(true, 1400);
@@ -525,6 +534,7 @@ class HorrorGame {
     this.tweens.cancelAll(); this.atmosphere.phantomClear();
     this.combat.reset(); Voice.stop();
     this.world.build(layout);
+    if (this.net) this.net.iaIndex = null;
     this.inventory.reset(); this.hiding.reset(); this.director.reset(); this.atmosphere.reset(); this.fear.reset();
     this.scares.saved = null; this.scares.busy = false; this.scares.exitDone = false;
     this.unlocked = new Set(layout.open || []); this.looseItems = []; this.seenCuts = new Set(); this.pendingCut = null;
@@ -578,6 +588,7 @@ class HorrorGame {
   // They wait while the ghost is hunting or you are hiding, and never play after the skull is taken.
   // ------------------------------------------------------------------------
   canPlayCutscene() {
+    if (this.net && this.net.active) return false;          // co-op: nobody stands frozen watching a flashback while the others are in the dark
     if (this.testMode && !this.testCutscenes) return false;
     if (this.cinema.active || this.transitioning || this.isDead || this.hasWon || this.inputLocked || this.paused || this.hud.noteOpen) return false;
     if (this.hiding.active || this.hiding.busy || this.scares.busy) return false;
@@ -642,7 +653,7 @@ class HorrorGame {
     } else if (kind === 'ghostwait' && !this.scares.ghostNear()) {
       // she is not near enough to be waiting in here: the room only sounds like she was
       const d = room.doors[0]; this.audio.growl(d ? { x: d.bx, y: 1.4, z: d.bz } : null); this.flickerLights(1.2); this.fear.add(10);
-    } else if (kind === 'ghostwait') {
+    } else if (kind === 'ghostwait' && !(this.net && this.net.active)) {
       const gh = this.ghost; this.scares.beginScript();
       const far = room.waypoints.slice().sort((a, b) => dist2D(b.x, b.z, this.camera.position.x, this.camera.position.z) - dist2D(a.x, a.z, this.camera.position.x, this.camera.position.z))[0];
       gh.formTarget = 1; gh.form = 0.9; gh.setPose({ headTilt: 0.2 });
@@ -669,7 +680,7 @@ class HorrorGame {
 
   // ---- wards: a room the ghost cannot enter for a while (crucifix, holy water) ----------------------
   isWarded(roomId) { return !!(this.wards && this.wards[roomId] > 0); }
-  wardRoom(roomId, sec) { this.wards = this.wards || {}; this.wards[roomId] = Math.max(this.wards[roomId] || 0, sec); this.wardWarned = this.wardWarned || {}; this.wardWarned[roomId] = false; }
+  wardRoom(roomId, sec, remote) { if (!remote && this.net && this.net.active) this.net.toAll('ward', { r: roomId, s: sec }); this.wards = this.wards || {}; this.wards[roomId] = Math.max(this.wards[roomId] || 0, sec); this.wardWarned = this.wardWarned || {}; this.wardWarned[roomId] = false; }
   updateWards(dt) {
     if (!this.wards) return;
     for (const id in this.wards) {
@@ -726,13 +737,14 @@ class HorrorGame {
     } else if (it.def.mimic === 'relic') {
       this.tweens.after(0.3, () => { this.audio.growl(null); this.makeNoise(g.camera.position.x, g.camera.position.z, g.currentRoom, 0.95, 'curse'); this.hud.toast('A false relic. It heard that'); this.fear.add(20); });
     } else if (it.id === 'relic' && !this.relicTaken) {
-      this.relicTaken = true;
+      this.relicTaken = true; if (this.net && this.net.active) this.mpRelicTaken();
       const p = wi.mesh.position;
       this.scares.relic({ x: p.x, y: p.y, z: p.z });
     }
   }
   triggerVictory() {
     if (this.hasWon) return;
+    if (this.net && this.net.active && !this.mpWinRemote) this.net.toAll('win', { by: this.net.id });
     this.hasWon = true; this.story.onEscaped(); this.audio.setChase(false); this.audio.stopAmbience(3); document.exitPointerLock();
     this.hud.fade(true, 900);
     this.tweens.after(1.0, () => {
@@ -764,6 +776,7 @@ class HorrorGame {
     this.screenFX.glitch(0.5);
   }
   showDeath(type) {
+    if (this.net && this.net.active && type !== 'dawn') { this.mpOnDeath(type); return; }
     this.story.onDeath();
     this.audio.setChase(false); this.audio.stopAmbience(1.5); document.exitPointerLock();
     const lines = DEATH_TEXT[type] || DEATH_TEXT.ghost;
@@ -774,7 +787,8 @@ class HorrorGame {
   // end screens are painted from English source text so a language switch can repaint them
   paintEndScreen() {
     const e = this.endScreen; if (!e) return;
-    if (e.kind === 'win') { document.getElementById('win-stats').textContent = T('Escape time') + '  ' + this.formatElapsed() + '\n' + T('Seed') + '  ' + this.seed; return; }
+    if (e.kind === 'mp') { this.mpPaintEnd(); return; }
+    if (e.kind === 'win') { document.getElementById('win-stats').textContent = T('Escape time') + '  ' + this.formatElapsed() + '\n' + T('Seed') + '  ' + this.seed; if (this.net && this.net.active) this.mpPaintWin(); return; }
     document.querySelector('#game-over-modal .end-title').textContent = T(e.type === 'dawn' ? 'Dawn' : 'You died');
     document.getElementById('btn-retry').textContent = T('New house');
     const cont = document.getElementById('btn-continue'), can = e.type !== 'dawn' && this.revivesLeft > 0;

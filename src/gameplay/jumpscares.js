@@ -18,8 +18,14 @@ class Jumpscares {
   constructor(game) { this.game = game; this.saved = null; this.busy = false; this.last = {}; }
 
   // ---- scripted ghost helpers ------------------------------------------------
-  beginScript() {
-    const g = this.game, gh = g.ghost;
+  beginScript(prop) {
+    const g = this.game;
+    if (prop && g.net && g.net.active) {
+      // in co-op the one real ghost is the host's. Your death plays out on a stand-in that only you see.
+      const sg = g.getPropGhost(); sg.scripted = true; sg.hiddenByScript = false; sg.dissolve = 0; sg.roomId = g.currentRoom; sg.entering = 0; sg.state = 'NONE';
+      return sg;
+    }
+    const gh = g.ghost;
     if (!this.saved) this.saved = { room: gh.roomId, x: gh.x, z: gh.z, state: gh.state, dormantT: gh.dormantT };
     gh.scripted = true; gh.hiddenByScript = false; gh.dissolve = 0; gh.roomId = g.currentRoom; gh.entering = 0;
     return gh;
@@ -43,6 +49,7 @@ class Jumpscares {
   // (awake), so she never appears somewhere she could not be.
   ghostNear() {
     const g = this.game, gh = g.ghost;
+    if (g.net && g.net.active) return false;                  // co-op: no scripted body scares, there is one real ghost for everyone
     if (gh.state === 'DORMANT' || gh.state === 'HUNT' || gh.scripted || gh.banishT > 0) return false;
     if (g.isWarded(g.currentRoom)) return false;              // she cannot show herself in a warded room
     return gh.inPlayerRoom() || gh.hopsToPlayer() === 1;
@@ -64,7 +71,7 @@ class Jumpscares {
     if (g.isDead || g.hasWon || g.god) return;
     g.isDead = true; g.inputLocked = true; g.interact.cancelPending(); g.audio.setChase(false);
     if (g.hiding.active) { g.hud.setHidden(false); }
-    const gh = this.beginScript();
+    const gh = this.beginScript(true);
     gh.formTarget = 2; gh.form = 2; gh.eyeColor.setHex(0xff2020); gh.setState('HUNT'); gh.setPose({ jaw: 0.2, arms: 0.8 });
     gh.groundY = type === 'trap' ? -0.2 : 0;
     const p = type === 'ceiling' ? { x: g.camera.position.x, z: g.camera.position.z + 0.01, d: 0 } : this.inFrontOfPlayer(1.15);
@@ -84,7 +91,7 @@ class Jumpscares {
   hidingKill(ghost, spot) {
     const g = this.game;
     if (g.isDead || g.god) return;
-    const gh = this.beginScript();
+    const gh = this.beginScript(true);
     g.inputLocked = true;
     gh.formTarget = 2; gh.form = 2; gh.setPose({ arms: 1, jaw: 0.3 }); gh.eyeColor.setHex(0xff2020);
     gh.groundY = spot.slot.y < 0.6 ? 0 : -0.45;
@@ -121,7 +128,7 @@ class Jumpscares {
 
   // ---- 2c. The fake hiding spot: something is already inside ---------------------------------
   trapFace(spot) {
-    const g = this.game, gh = this.beginScript(), a = spot.yaw;
+    const g = this.game, gh = this.beginScript(true), a = spot.yaw;
     const rx = Math.cos(a), rz = -Math.sin(a);                          // player's right in world
     gh.hiddenByScript = false; gh.formTarget = 2; gh.eyeColor.setHex(0xff3030); gh.groundY = spot.slot.y < 0.6 ? 0 : -0.2;
     gh.place(spot.slot.x + rx * 0.5 + Math.sin(a) * 0.15, spot.slot.z + rz * 0.5 + Math.cos(a) * 0.15, a + Math.PI * 0.85, gh.groundY);
@@ -263,8 +270,7 @@ Object.assign(Jumpscares.prototype, {
     g.tweens.after(0.4, () => { g.audio.doorSlam(null); g.audio.thud(null, 1); });
     g.tweens.after(1.1, () => g.audio.roar());
     g.audio.whisper(null, 0.6);
-    const gh = g.ghost; gh.lastKnown = { room: g.currentRoom, x: g.camera.position.x, z: g.camera.position.z, t: g.clockT };
-    gh.beginRelicChase();
+    if (!(g.net && g.net.active)) { const gh = g.ghost; gh.lastKnown = { room: g.currentRoom, x: g.camera.position.x, z: g.camera.position.z, t: g.clockT }; gh.beginRelicChase(); }
     g.hud.setObjective('Run to the front door');
   },
 
@@ -274,13 +280,18 @@ Object.assign(Jumpscares.prototype, {
     if (this.exitDone) return; this.exitDone = true;
     g.audio.rattle({ x: 0, y: 1.3, z: 12 }); g.audio.thud(null, 1); g.cameraShake(0.35); g.flickerLights(1.4);
     g.tweens.after(0.6, () => {
-      // she comes for you from wherever she is: no appearing in the hall out of nothing
-      const gh = g.ghost; if (gh.scripted) this.endScript(false);
-      gh.state = 'NONE'; gh.dormantT = 0; gh.setState('PATROL');
-      gh.lastKnown = { room: 'corridor', x: g.camera.position.x, z: g.camera.position.z, t: g.clockT };
-      if (!g.isWarded('corridor')) gh.startHunt();          // a warded hall holds her back, even now
+      const N = g.net, p = g.camera.position;
+      if (N && N.active && !N.isHost) N.toHost('evt', { e: 'exit', x: p.x, z: p.z }); else this.exitGhost(p.x, p.z);
       g.screenFX.glitch(0.7);
     });
+  },
+  // she comes for you from wherever she is: no appearing in the hall out of nothing
+  exitGhost(x, z) {
+    const g = this.game, gh = g.ghost; if (gh.scripted) this.endScript(false);
+    gh.state = 'NONE'; gh.dormantT = 0; gh.setState('PATROL');
+    if (gh.refreshTarget) gh.refreshTarget();
+    gh.lastKnown = { room: 'corridor', x, z, t: g.clockT };
+    if (!g.isWarded('corridor')) gh.startHunt();          // a warded hall holds her back, even now
   },
 
   names: ['death', 'hiding kill', 'peek', 'mirror', 'corridor', 'corridor (lethal)', 'ceiling', 'ceiling (lethal)', 'fakeout: bat', 'fakeout: painting', 'fakeout: door', 'fakeout: chair', 'house awakens'],
