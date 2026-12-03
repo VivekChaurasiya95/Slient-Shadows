@@ -141,9 +141,10 @@ Object.assign(Ghost.prototype, {
     return p ? p.length : 9;
   },
   presence() {
-    if (this.state === 'DORMANT') return 0;
-    if (this.inPlayerRoom()) return clamp(1 - this.distToPlayer() / 13, 0, 1);
-    return this.hopsToPlayer() === 1 ? 0.22 : 0;
+    if (this.state === 'DORMANT' || this.banishT > 0) return 0;
+    if (this.inPlayerRoom()) return clamp(1 - this.distToPlayer() / 16, 0, 1);
+    const h = this.hopsToPlayer();                   // one door away you feel her, two doors away you only sense her
+    return h === 1 ? 0.3 : h === 2 ? 0.12 : 0;
   },
 
   // ---- sight ---------------------------------------------------------------
@@ -228,6 +229,10 @@ Object.assign(Ghost.prototype, {
     this.banishT -= dt;
     this.dissolve = clamp(1 - this.banishT / 1.0, 0, 1);
     if (this.banishT > 0) return;
+    this.reappearFar();
+  },
+  // She re-forms in the room furthest from the player, calm and quiet for a while
+  reappearFar() {
     const g = this.game, here = g.currentRoom;
     let far = null, best = -1;
     Object.keys(g.world.rooms).forEach(id => {
@@ -267,7 +272,21 @@ Object.assign(Ghost.prototype, {
     const step = speed * mul * (this.lightSlow || 1) * dt;
     if (d <= step + 0.05) { this.x = t.x; this.z = t.z; this.path.shift(); }
     else { this.x += (dx / d) * step; this.z += (dz / d) * step; }
+    this.stepT = (this.stepT || 0) - dt;
+    if (this.stepT <= 0) { this.stepT = this.state === 'HUNT' ? 0.3 : 0.62; this.stepSound(); }
     return !this.path.length;
+  },
+  // Her footsteps: in your room they get louder as she closes in (even when you cannot see her in the dark);
+  // one door away they come muffled through that door.
+  stepSound() {
+    const g = this.game; if (g.isDead || this.scripted || this.banishT > 0) return;
+    let pos = null, vol = 0;
+    if (this.inPlayerRoom()) { const d = this.distToPlayer(); if (d > 16) return; vol = clamp(1 - d / 16, 0.12, 1) * 0.9; pos = { x: this.x, y: 0.1, z: this.z }; }
+    else {
+      const r = this.route(this.roomId, g.currentRoom), door = r && r.length === 1 ? g.world.doors[r[0]] : null, pair = door && door.pair;
+      if (pair) { pos = { x: pair.bx, y: 0.1, z: pair.bz }; vol = 0.3; }
+    }
+    if (pos) g.audio.footstep(this.room.def.floor === 'stone' ? 'stone' : 'wood', vol, pos);
   },
 
   // Follows routeDoors across rooms, then the path to the goal. 'arrived' | 'moving' | 'failed'

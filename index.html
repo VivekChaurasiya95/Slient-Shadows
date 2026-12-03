@@ -23,6 +23,7 @@
     <div class="vhs-vignette"></div>
     <div class="fx-vignette" id="fx-vignette"></div>
     <div class="fx-red" id="fx-red"></div>
+    <div class="fx-near" id="fx-near"></div>
     <canvas class="fx-grain" id="fx-grain" width="384" height="216"></canvas>
     <div id="hide-overlay"></div>
 
@@ -48,6 +49,8 @@
       <div class="meter-status" id="audio-status" data-level="safe">Quiet</div>
       <div class="meter-label fear-row"><span data-i18n>Nerves</span></div>
       <div class="meter-track thin"><div class="fear-fill" id="fear-fill"></div></div>
+      <div class="meter-label presence-row"><span data-i18n>Presence</span><span id="presence-text" class="db-num">-</span></div>
+      <div class="meter-track thin"><div class="presence-fill" id="presence-fill"></div></div>
     </div>
 
     <div class="hud-controls-status">
@@ -174,6 +177,7 @@
             <button id="btn-toggle-cam" class="hw-btn" type="button"><svg class="hw-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg><span class="hw-text"><strong data-i18n>Bodycam</strong><small id="cam-status-label" data-i18n>Shows your face in night vision</small></span></button>
           </div>
           <div class="menu-mic-preview"><label data-i18n>Microphone level</label><div class="menu-meter-track"><div class="menu-meter-fill" id="menu-mic-fill"></div></div></div>
+          <label class="range"><span data-i18n>Microphone sensitivity</span><input id="menu-micsens" type="range" min="50" max="200" value="100"></label>
         </div>
       </section>
 
@@ -205,7 +209,7 @@
       <h1 class="end-title death-title">You died</h1>
       <p class="end-subtitle" id="death-sub">It heard you in the dark</p>
       <div class="end-stats" id="death-stats">Time survived  0m 00s</div>
-      <div class="end-actions"><button class="retry-btn" id="btn-retry">New house</button><button class="retry-btn ghost" id="btn-retry-same" data-i18n>Same seed</button></div>
+      <div class="end-actions"><button class="retry-btn" id="btn-continue" style="display:none">Rise again</button><button class="retry-btn" id="btn-retry">New house</button><button class="retry-btn ghost" id="btn-retry-same" data-i18n>Same seed</button></div>
     </div>
   </div>
 

@@ -229,6 +229,12 @@ const WORLD_DATA = (() => {
     const keyForSlot = {};
     LOCK_SLOTS.forEach((slot, i) => { keyForSlot[slot] = keys[i]; });
     const spareKey = keys[3];
+    // Which inner rooms start locked. The crypt always is. The cellar and the nursery are each locked or
+    // open per seed, so some runs open with those rooms free to enter and some need their key.
+    const lockedOptional = rng.shuffle(['cellar', 'nursery']).slice(0, rng.pick([0, 1, 1, 2]));
+    const lockedSlots = ['crypt'].concat(lockedOptional);
+    const open = LOCK_SLOTS.filter(s => lockedSlots.indexOf(s) < 0);
+    const openSet = new Set(open);
     const code = [rng.int(1, 10), rng.int(1, 10), rng.int(1, 10)];
     const symbolOrder = rng.shuffle(GLYPHS);
     const symbolRooms = rng.shuffle(SYMBOL_ROOMS).slice(0, 3);
@@ -250,8 +256,8 @@ const WORLD_DATA = (() => {
     // Keys in a random chain: each key sits somewhere reachable with the earlier ones.
     // The crypt is always the last lock: its key waits in the library strongbox, which needs
     // mains power (cellar fuse box) and the three clues.
-    const order = rng.shuffle(LOCK_SLOTS.filter(s => s !== 'crypt')).concat(['crypt']);
-    const unlocked = new Set();
+    const order = rng.shuffle(lockedOptional).concat(['crypt']);
+    const unlocked = new Set(open);
     const keySpots = {};
     const safeSpot = SPOTS.find(s => s.kind === 'safe');
     order.forEach(slot => {
@@ -286,9 +292,18 @@ const WORLD_DATA = (() => {
     const tools = rng.shuffle(['lighter', 'crucifix', 'musicbox', 'mirror', 'fuse', 'locket']);
     tools.forEach(t => place(pickAny(free(t === 'fuse' ? noCrypt : allRooms)), { id: t }));
     // Weapons and ammunition. The crowbar opens the kitchen maintenance locker (third clue).
-    place(pickAny(free(reachable(new Set()))), { id: 'crowbar' });
+    place(pickAny(free(reachable(openSet))), { id: 'crowbar' });
     ['bat', 'flaregun', 'pistol'].forEach(w => place(pickAny(free(noCrypt)), { id: w }));
-    ['flare_ammo', 'pistol_ammo'].forEach(a => place(pickAny(free(allRooms)), { id: a }));
+    place(pickAny(free(allRooms)), { id: 'flare_ammo' });
+    // Pistol rounds: three boxes, each in a different room, so the pistol can be used again and again
+    {
+      let boxes = 0;
+      for (const r of rng.shuffle(ROOM_IDS.filter(x => x !== 'crypt'))) {
+        if (boxes >= 3) break;
+        const c = free(new Set([r])); if (c.length) { place(rng.pick(c), { id: 'pistol_ammo' }); boxes++; }
+      }
+      for (; boxes < 3; boxes++) place(pickAny(free(noCrypt)), { id: 'pistol_ammo' });
+    }
     // Ritual offerings for the crypt altar
     rng.shuffle(OFFERINGS).forEach(o => place(pickAny(free(noCrypt)), { id: o }));
     // Batteries (favour safe rooms), junk to throw
@@ -301,7 +316,7 @@ const WORLD_DATA = (() => {
     place(pickAny(free(noCrypt)), { id: 'holywater' });
 
     // Notes: truthful ones for each key and the relic, two clues to the strongbox, a liar, a flavour page
-    const startRooms = reachable(new Set());
+    const startRooms = reachable(openSet);
     const hintOf = id => SPOTS.find(s => s.id === id).hint;
     const notes = [];
     const addNote = (s, p, truthful, about, extra) => {
@@ -312,7 +327,7 @@ const WORLD_DATA = (() => {
       notes.push({ spotId: spot.id, text, truthful, about });
     };
     [0, 1].forEach(i => addNote(CLUE_TEMPLATES[i], { d: code[i] }, true, 'clue', { clue: { n: i, d: code[i] } }));
-    LOCK_SLOTS.forEach(slot => {
+    lockedSlots.forEach(slot => {
       const kid = keyForSlot[slot];
       addNote(rng.pick(KEY_TEMPLATES), { key: kid, spot: keySpots[kid] }, true, kid);
     });
@@ -330,7 +345,7 @@ const WORLD_DATA = (() => {
     const hides = hideOrder.slice(0, 6);
     const fakeHide = hideOrder[6];
 
-    return { seed: rng.seed, keyForSlot, spareKey, roles, traps, items, notes, keySpots, relicSpot: relicSpot.id, hides, fakeHide, order, code, symbols, lockerNote, safeSpot: safeSpot.id };
+    return { seed: rng.seed, locked: lockedSlots, open, keyForSlot, spareKey, roles, traps, items, notes, keySpots, relicSpot: relicSpot.id, hides, fakeHide, order, code, symbols, lockerNote, safeSpot: safeSpot.id };
   }
 
   // Simulate a perfect player: collect everything reachable, open every lock and puzzle
@@ -340,7 +355,7 @@ const WORLD_DATA = (() => {
   //   power + all three clues -> strongbox -> crypt key
   //   crypt + three offerings -> ritual -> the skull can be taken
   function validate(layout) {
-    const unlocked = new Set();
+    const unlocked = new Set(layout.open || []);
     const have = new Set();
     let power = false, locker = false, safe = false, changed = true;
     const take = id => { if (!have.has(id)) { have.add(id); changed = true; } };

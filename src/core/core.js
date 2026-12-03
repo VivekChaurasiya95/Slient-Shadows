@@ -50,6 +50,10 @@ const CONFIG = {
   // base hearing range in metres for a noise of loudness 1.0
   hearRange: 14,
   loudness: { walk: 0.22, sprint: 0.85, doorFast: 0.55, doorSlow: 0.08, drop: 0.6, thrown: 0.85, pickup: 0.08, slam: 1.0 },
+  // Second chances: how many times a ghost kill can be undone per night, by difficulty
+  revives: { Easy: 3, Normal: 2, Nightmare: 1 },
+  // Out of pistol rounds with the pistol in hand: after this many seconds a box of rounds turns up on the floor nearby (up to max times)
+  resupply: { after: 100, max: 3 },
   micThreshold: 35,
   micThresholdHidden: 18,
   interact: { reach: 2.9, holdSlow: 0.28 },

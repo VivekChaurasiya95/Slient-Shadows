@@ -74,6 +74,16 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .hud-audio-meter:has([data-level="danger"]) .meter-fill { background: var(--danger); }
 .fear-fill { height: 100%; width: 0; background: #a8483a; border-radius: 2px; transition: width 0.3s linear; }
 .fear-row { margin: 12px 0 6px; }
+.presence-row { margin: 10px 0 6px; }
+.presence-fill { height: 100%; width: 0; background: #7a9a9a; border-radius: 2px; transition: width 0.25s linear, background-color 0.4s; }
+.hud-audio-meter[data-presence="1"] .presence-fill { background: #b8a05a; }
+.hud-audio-meter[data-presence="2"] .presence-fill { background: #c9663a; }
+.hud-audio-meter[data-presence="3"] .presence-fill { background: #d63a3a; }
+.hud-audio-meter[data-presence="3"] #presence-text { color: #ff6a5a; animation: nearblink 0.7s steps(2) infinite; }
+@keyframes nearblink { 50% { opacity: 0.35; } }
+/* a red glow creeps in from the edges of the screen as she gets close, pulsing faster the nearer she is */
+.fx-near { position: absolute; inset: 0; pointer-events: none; opacity: 0; box-shadow: inset 0 0 calc(40px + var(--presence, 0) * 180px) rgba(150, 10, 10, calc(var(--presence, 0) * 0.8)); animation: nearpulse calc(1.6s - var(--presence, 0) * 1.0s) ease-in-out infinite; }
+@keyframes nearpulse { 0%, 100% { opacity: calc(var(--presence, 0) * 0.5); } 30% { opacity: calc(var(--presence, 0) * 1.4); } 60% { opacity: calc(var(--presence, 0) * 0.7); } }
 .meter-danger-line { position: absolute; top: 0; left: 35%; width: 2px; height: 100%; background: var(--text-3); }
 .meter-status { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 12px; color: var(--text-2); }
 .meter-status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--safe); }

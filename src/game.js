@@ -143,6 +143,8 @@ class HorrorGame {
   rand() { return this.rng.next(); }
   frand() { return this.frng.next(); }
 
+  // locks opened with a key this run (rooms that started open do not count)
+  get keysUsed() { return this.unlocked.size - (this.layout && this.layout.open ? this.layout.open.length : 0); }
   get hasRelic() { return this.inventory.has('relic'); }
   get hasKey() { return this.inventory.keys().some(k => k.def.keyId !== 'fake'); }
   eyeHeight() { return this.isCrouching ? CONFIG.player.crouchEye : CONFIG.player.eye; }
@@ -372,6 +374,7 @@ class HorrorGame {
   animate() {
     requestAnimationFrame(() => this.animate());
     const dt = Math.min(this.clock.getDelta(), 0.1);
+    this.readMic(dt);
     // the voice keeps its own timing in game seconds: frozen while paused, running during cutscenes
     if (!this.paused) Voice.update(dt);
     // a cutscene or the menu backdrop takes over the renderer: same context, different scene and camera
@@ -399,7 +402,7 @@ class HorrorGame {
       this.updateLooseItems(dt);
       this.updateMicrophone(dt);
       this.checkExitApproach();
-      this.updateWards(dt);
+      this.updateWards(dt); this.updateResupply(dt);
       this.director.update(dt);
       this.fear.update(dt);
       this.missions.update(dt);
@@ -436,15 +439,30 @@ class HorrorGame {
     this.audio.update(dt, this.camera);
     this.bpmT = (this.bpmT || 0) - dt;
     if (!this.domBpm) { this.domBpm = document.getElementById('hud-bpm'); this.domFear = document.getElementById('fear-fill'); }
-    if (this.bpmT <= 0) { this.bpmT = 1.1; this.domBpm.textContent = Math.round(66 + this.fear.v * 0.95 + Math.random() * 4) + ' bpm'; }
+    if (this.bpmT <= 0) { this.bpmT = 1.1; this.domBpm.textContent = Math.round(66 + this.fear.v * 0.95 + pres * 40 + Math.random() * 4) + ' bpm'; }
+    this.paintPresence(pres, dt);
     // only touch the layout when the bar actually changes
     const fw = this.fear.v.toFixed(0); if (fw !== this.lastFearW) { this.lastFearW = fw; this.domFear.style.width = fw + '%'; }
+  }
+
+  // How near she is, in words and a bar (the edge glow and the heartbeat come from the same number).
+  // First time she gets really close, a line says so, so the glow and the thumping are not a mystery.
+  paintPresence(pres, dt) {
+    if (!this.domPres) { this.domPres = { box: document.getElementById('hud-audio-meter'), fill: document.getElementById('presence-fill'), text: document.getElementById('presence-text') }; }
+    this.presCd = (this.presCd || 0) - dt;
+    const lvl = pres < 0.04 ? 0 : pres < 0.3 ? 1 : pres < 0.65 ? 2 : 3, key = lvl + ':' + Math.round(pres * 50);
+    if (key === this.lastPresKey) return; this.lastPresKey = key;
+    const P = this.domPres; P.fill.style.width = Math.round(pres * 100) + '%'; P.box.dataset.presence = lvl;
+    const words = ['Quiet', 'Cold air', 'She is near', 'Right behind you'];
+    if (P.text.dataset.lvl !== String(lvl)) { P.text.dataset.lvl = lvl; P.text.textContent = lvl ? T(words[lvl]) : '-'; }
+    if (lvl >= 2 && (this.lastPresLvl || 0) < 2 && this.presCd <= 0 && this.isPlaying && !this.isDead) { this.presCd = 45; this.hud.toast(lvl === 3 ? 'She is right behind you' : 'The air turns cold. She is near'); }
+    this.lastPresLvl = lvl;
   }
 
   // Called from the Begin / Skip click, so pointer lock is allowed here
   beginPlaying() {
     if (this.menu) this.menu.dispose();
-    this.isPlaying = true; this.clockT = 0; this.clock.getDelta();
+    this.isPlaying = true; this.clockT = 0; this.clock.getDelta(); this.revivesLeft = this.maxRevives;
     this.audio.startAmbience(); this.container.requestPointerLock();
     document.getElementById('hud-layer').classList.add('live');
     this.story.start();
@@ -509,11 +527,11 @@ class HorrorGame {
     this.world.build(layout);
     this.inventory.reset(); this.hiding.reset(); this.director.reset(); this.atmosphere.reset(); this.fear.reset();
     this.scares.saved = null; this.scares.busy = false; this.scares.exitDone = false;
-    this.unlocked = new Set(); this.looseItems = []; this.seenCuts = new Set(); this.pendingCut = null;
+    this.unlocked = new Set(layout.open || []); this.looseItems = []; this.seenCuts = new Set(); this.pendingCut = null;
     this.isDead = false; this.hasWon = false; this.inputLocked = false; this.transitioning = false; this.redAlert = false; this.look = null;
     this.lie = null; this.lieT = 8; this.lieWarned = false;
     this.midnight = false; this.paused = false; this.clickHold = false; document.getElementById('click-resume').classList.remove('on'); this.stamina = 1; this.winded = false; this.sprintHold = 0;
-    this.battery = 100; this.lighterOn = false; this.flashlightOn = true; this.isCrouching = false; this.clockT = 0; this.stage = 0; this.relicTaken = false; this.wards = {};
+    this.battery = 100; this.lighterOn = false; this.flashlightOn = true; this.isCrouching = false; this.clockT = 0; this.stage = 0; this.relicTaken = false; this.wards = {}; this.revivesLeft = this.maxRevives; this.resupplyT = 0; this.resupplied = 0;
     this.camHeight = CONFIG.player.eye;
     this.hud.setBattery(100); this.hud.setHidden(false); this.hud.blackout(false);
     this.camera.fov = this.baseFov; this.camera.updateProjectionMatrix();
@@ -634,6 +652,21 @@ class HorrorGame {
     }
   }
 
+  // ---- pistol resupply: with the pistol in your pack and no rounds left, a box turns up on the floor nearby ----
+  updateResupply(dt) {
+    const R = CONFIG.resupply, inv = this.inventory;
+    const need = inv.has('pistol') && this.combat.ammo.pistol <= 0 && !this.looseItems.some(w => w.item.id === 'pistol_ammo') && (this.resupplied || 0) < R.max;
+    if (!need || this.hiding.active || this.inputLocked) { if (!need) this.resupplyT = 0; return; }
+    this.resupplyT = (this.resupplyT || 0) + dt;
+    if (this.resupplyT < R.after) return;
+    const p = this.camera.position, spots = this.room.waypoints.filter(w => { const d = dist2D(w.x, w.z, p.x, p.z); return d > 2.5 && d < 8; });
+    if (!spots.length) { this.resupplyT = R.after - 10; return; }
+    const w = spots[Math.floor(this.rand() * spots.length)];
+    this.resupplyT = 0; this.resupplied = (this.resupplied || 0) + 1;
+    this.spawnLoose(inv.makeItem('pistol_ammo'), w.x, 0.06, w.z, null, true);
+    this.hud.toast('Something small glints on the floor nearby');
+  }
+
   // ---- wards: a room the ghost cannot enter for a while (crucifix, holy water) ----------------------
   isWarded(roomId) { return !!(this.wards && this.wards[roomId] > 0); }
   wardRoom(roomId, sec) { this.wards = this.wards || {}; this.wards[roomId] = Math.max(this.wards[roomId] || 0, sec); this.wardWarned = this.wardWarned || {}; this.wardWarned[roomId] = false; }
@@ -656,7 +689,7 @@ class HorrorGame {
   updateStage() {
     const t = this.clockT, S = CONFIG.stageSeconds;
     const ts = t > S[2] ? 3 : t > S[1] ? 2 : t > S[0] ? 1 : 0;
-    const ps = this.hasRelic ? (this.ghost.relicChase && this.ghost.relicT > CONFIG.relicChase.grace + 25 ? 3 : 2) : this.unlocked.size >= 2 ? 2 : (this.unlocked.size >= 1 || this.hasKey) ? 1 : 0;
+    const ps = this.hasRelic ? (this.ghost.relicChase && this.ghost.relicT > CONFIG.relicChase.grace + 25 ? 3 : 2) : this.keysUsed >= 2 ? 2 : (this.keysUsed >= 1 || this.hasKey) ? 1 : 0;
     const st = Math.max(ts, ps);
     if (st !== this.stage) { this.stage = st; this.hud.toast(['', 'The house stirs', 'Something is hunting for you', 'It is awake'][st] || ''); this.scene.fog.density = this.room.def.fog[1] * 1.6 * (1 + st * 0.12); }
   }
@@ -707,6 +740,29 @@ class HorrorGame {
       this.hud.showModal(document.getElementById('victory-modal')); this.hud.fade(false, 100);
     });
   }
+  // ---- second chances: a ghost kill does not have to end the night ------------------------------------
+  get maxRevives() { const r = CONFIG.revives[this.cfg.label]; return r === undefined ? 2 : r; }
+  // Brings you back where you fell, with everything you carry and every door you opened. She is sent far
+  // away and your room is warded for a short while, so you get a breath before she comes again.
+  revive() {
+    if (!this.isDead || this.revivesLeft <= 0 || !this.endScreen || this.endScreen.type === 'dawn' || this.hasWon) return;
+    this.revivesLeft--;
+    this.hud.hideModal(document.getElementById('game-over-modal')); this.endScreen = null;
+    const gh = this.ghost;
+    this.releaseLook(); this.scares.busy = false; this.scares.endScript(false);
+    gh.scripted = false; gh.hiddenByScript = false; gh.checking = null; gh.banishT = 0; gh.setLayers(0);
+    gh.reappearFar();
+    this.isDead = false; this.inputLocked = false; this.keys = {}; this.transitioning = false;
+    this.camera.fov = this.baseFov; this.camera.updateProjectionMatrix();
+    this.hud.blackout(false); this.hud.fade(false, 700); this.hud.setHidden(false);
+    this.fear.set(45); this.wardRoom(this.currentRoom, 20);
+    this.audio.setChase(false); this.audio.startAmbience(); this.container.requestPointerLock();
+    this.tweens.after(0.1, () => { this.clock.getDelta(); });
+    if (this.hiding.active) { this.hiding.busy = false; this.hiding.leave(true); }
+    this.hud.alert('You are back on your feet');
+    this.hud.toast(this.revivesLeft > 0 ? T('She lets go. {n} second chances left', { n: this.revivesLeft }) : 'She lets go. That was your last chance');
+    this.screenFX.glitch(0.5);
+  }
   showDeath(type) {
     this.story.onDeath();
     this.audio.setChase(false); this.audio.stopAmbience(1.5); document.exitPointerLock();
@@ -721,6 +777,9 @@ class HorrorGame {
     if (e.kind === 'win') { document.getElementById('win-stats').textContent = T('Escape time') + '  ' + this.formatElapsed() + '\n' + T('Seed') + '  ' + this.seed; return; }
     document.querySelector('#game-over-modal .end-title').textContent = T(e.type === 'dawn' ? 'Dawn' : 'You died');
     document.getElementById('btn-retry').textContent = T('New house');
+    const cont = document.getElementById('btn-continue'), can = e.type !== 'dawn' && this.revivesLeft > 0;
+    cont.style.display = can ? '' : 'none';
+    if (can) cont.textContent = T('Rise again') + ' (' + this.revivesLeft + ')';
     document.getElementById('death-sub').textContent = T(e.line);
     document.getElementById('death-stats').textContent = T(e.type === 'dawn' ? 'Night survived' : 'Time survived') + '  ' + this.formatElapsed() + '\n' + T('Seed') + '  ' + this.seed;
   }
@@ -855,10 +914,12 @@ class HorrorGame {
     const btnMic = document.getElementById('btn-toggle-mic'), btnCam = document.getElementById('btn-toggle-cam');
     btnMic.addEventListener('click', async () => {
       try {
-        this.micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        // raw microphone: the browser's auto gain, noise suppression and echo cancel would pump the level up and down
+        this.micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, video: false });
         if (!this.audioCtx) this.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         if (this.audioCtx.state === 'suspended') this.audioCtx.resume();
-        const src = this.audioCtx.createMediaStreamSource(this.micStream); this.analyser = this.audioCtx.createAnalyser(); this.analyser.fftSize = 512; this.analyser.smoothingTimeConstant = 0.25; src.connect(this.analyser);
+        const src = this.audioCtx.createMediaStreamSource(this.micStream); this.analyser = this.audioCtx.createAnalyser(); this.analyser.fftSize = 1024; this.analyser.smoothingTimeConstant = 0; src.connect(this.analyser);
+        this.micBuf = new Float32Array(this.analyser.fftSize); this.micFloor = null; this.micSm = 0; this.micWarm = 0.9;
         this.micActive = true; btnMic.classList.add('active'); this.micStatus = 'Connected, live level'; document.getElementById('mic-status-label').textContent = T(this.micStatus);
       } catch (err) { console.warn('Microphone unavailable:', err); this.micStatus = 'Unavailable. Keyboard noise only'; document.getElementById('mic-status-label').textContent = T(this.micStatus); }
     });
@@ -871,14 +932,38 @@ class HorrorGame {
     });
   }
 
-  updateMicrophone(dt) {
-    let dec = 0;
-    if (this.micActive && this.analyser) {
-      const data = new Uint8Array(this.analyser.frequencyBinCount); this.analyser.getByteFrequencyData(data);
-      let sum = 0; for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
-      dec = Math.min(100, Math.round(Math.sqrt(sum / data.length) / 128 * 100));
+  // Measures the microphone every frame (menu included, so the preview meter moves before play).
+  //  1. real signal level: RMS of the waveform in dB, not the spectrum bytes the old meter averaged
+  //  2. an adaptive noise floor: the quietest level it has recently heard (a fan, a hum, a cheap mic's hiss).
+  //     It drops quickly when the room gets quieter and creeps up slowly, and almost freezes while you speak.
+  //  3. loudness is measured above that floor, so it works the same on any microphone and any gain setting
+  //  4. quick to rise, slower to fall, so the meter does not flicker
+  readMic(dt) {
+    if (!this.mfEl) this.mfEl = document.getElementById('menu-mic-fill');
+    if (!this.micActive || !this.analyser) { this.micLevel = 0; return; }
+    if (this.audioCtx && this.audioCtx.state === 'suspended') this.audioCtx.resume();
+    this.analyser.getFloatTimeDomainData(this.micBuf);
+    let sum = 0; const b = this.micBuf; for (let i = 0; i < b.length; i++) sum += b[i] * b[i];
+    const db = 20 * Math.log10(Math.max(Math.sqrt(sum / b.length), 1e-5));        // about -100 (silence) .. 0 (full scale)
+    if (this.micFloor === null || this.micFloor === undefined) this.micFloor = db;
+    const above = db - this.micFloor;
+    if (db < this.micFloor) this.micFloor += (db - this.micFloor) * Math.min(1, dt * 3);
+    else {
+      // speech has gaps; a fan or a hum does not. Sound that never lets up for 8 s is treated as the room's own noise.
+      this.micSus = above >= 12 ? (this.micSus || 0) + dt : 0;
+      this.micFloor += dt * (above < 12 ? 0.6 : this.micSus > 8 ? 2.5 : 0.05);
     }
-    this.micLevel = dec;
+    this.micFloor = Math.max(this.micFloor, -80);
+    if (this.micWarm > 0) { this.micWarm -= dt; this.micLevel = 0; return; }       // learn the room first
+    const rel = Math.max(0, db - this.micFloor - 3) * (this.micSens || 1);         // 3 dB dead zone
+    const target = clamp(rel / 40 * 100, 0, 100);                                  // 40 dB above the room = full scale
+    this.micSm = (this.micSm || 0) + (target - (this.micSm || 0)) * Math.min(1, dt * (target > this.micSm ? 25 : 5));
+    this.micLevel = Math.round(this.micSm);
+    if (this.mfEl) this.mfEl.style.width = this.micLevel + '%';
+  }
+
+  updateMicrophone(dt) {
+    const dec = this.micLevel || 0;          // measured every frame by readMic(), also in the menu
     this.noiseDisplay = Math.max(dec, (this.noiseDisplay || 0) - dt * 60);
     const shown = Math.round(this.noiseDisplay), thr = this.hiding.active ? CONFIG.micThresholdHidden : CONFIG.micThreshold;
     // High fear: the meter lies. Sometimes it screams danger over silence, sometimes it hides
@@ -899,7 +984,9 @@ class HorrorGame {
     const lvl = disp >= thr ? 'danger' : disp > thr * 0.5 ? 'caution' : 'safe';
     if (st.dataset.level !== lvl || this.lastLvl !== lvl) { st.dataset.level = lvl; this.lastLvl = lvl; st.textContent = T(lvl === 'danger' ? 'Too loud' : lvl === 'caution' ? 'Breathing audible' : 'Quiet'); }
     this.micT = (this.micT || 0) - dt;
-    if (dec >= thr && this.micT <= 0) { this.micT = 0.5; this.makeNoise(this.camera.position.x, this.camera.position.z, this.currentRoom, clamp(dec / 55, 0.45, 1.1), 'mic'); this.fear.add(2); }
+    // a real sound has to last a moment: a single click or a spike in the signal is not a shout
+    this.micHold = dec >= thr ? (this.micHold || 0) + dt : 0;
+    if (this.micHold >= 0.12 && this.micT <= 0) { this.micT = 0.5; this.makeNoise(this.camera.position.x, this.camera.position.z, this.currentRoom, clamp(dec / 55, 0.45, 1.1), 'mic'); this.fear.add(2); }
   }
 
   // ------------------------------------------------------------------------
@@ -927,6 +1014,14 @@ class HorrorGame {
     $('btn-resume').addEventListener('click', () => this.resumeClicked());
     $('btn-pause-restart').addEventListener('click', () => { this.resume(); this.restart(false); });
     $('btn-retry').addEventListener('click', () => this.restart(false));
+    $('btn-continue').addEventListener('click', () => this.revive());
+    // microphone sensitivity (how far above the room's noise a sound must be to register)
+    const ms = $('menu-micsens');
+    if (ms) {
+      try { const v = Number(localStorage.getItem('silentshadows.micsens.v1')); if (v >= 50 && v <= 200) ms.value = v; } catch (e) { /* storage blocked */ }
+      this.micSens = Number(ms.value) / 100;
+      ms.addEventListener('input', () => { this.micSens = Number(ms.value) / 100; try { localStorage.setItem('silentshadows.micsens.v1', ms.value); } catch (e) { /* storage blocked */ } });
+    }
     $('btn-retry-same').addEventListener('click', () => this.restart(true));
     $('btn-play-again').addEventListener('click', () => this.restart(false));
     $('note-modal').addEventListener('click', () => this.hud.closeNote());

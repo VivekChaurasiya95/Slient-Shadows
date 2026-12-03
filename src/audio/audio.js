@@ -252,8 +252,8 @@ class AudioEngine {
     this.droneFilter.frequency.setTargetAtTime(120 + tension * 160 + fear * 2, t, 0.5);
     this.droneGain.gain.setTargetAtTime(0.09 + tension * 0.08, t, 0.5);
     this.windGain.gain.setTargetAtTime(0.045 + tension * 0.03, t, 0.5);
-    this.breathGain.gain.setTargetAtTime(prox * prox * 0.5, t, 0.2);
-    this.staticGain.gain.setTargetAtTime(prox > 0.35 ? (prox - 0.35) * 0.06 : 0, t, 0.2);
+    this.breathGain.gain.setTargetAtTime(Math.pow(prox, 1.4) * 0.8, t, 0.2);
+    this.staticGain.gain.setTargetAtTime(prox > 0.3 ? (prox - 0.3) * 0.1 : 0, t, 0.2);
     if (this.breathPan) this.breathPan.pan.setTargetAtTime(clamp(pan || 0, -1, 1), t, 0.2);
   }
 
@@ -268,10 +268,12 @@ class AudioEngine {
     if (T.whisper <= 0) { T.whisper = this.rr(12, 30) / (1 + tn * 1.2); this.whisper(this.randPos(5), 0.25 + this.fear * 0.004); }
     if (T.thud <= 0) { T.thud = this.rr(18, 45) / (1 + tn); this.thud(this.randPos(14), 0.5); }
     if (T.music <= 0) { T.music = this.rr(40, 90); this.musicBox(this.randPos(10), 0.22 + tn * 0.1, false); }
-    if (this.fear > 25 && T.heart <= 0) {
-      const bpm = 70 + this.fear * 0.9;
+    // your heart: it follows your fear, and it speeds up and gets louder whenever she is near, even if you feel calm
+    const prox = this.ghostProx || 0;
+    if ((this.fear > 25 || prox > 0.15) && T.heart <= 0) {
+      const bpm = 70 + this.fear * 0.9 + prox * 70;
       T.heart = 60 / bpm;
-      this.heartbeat(Math.min(0.55, (this.fear - 20) / 160));
+      this.heartbeat(Math.min(0.7, Math.max((this.fear - 20) / 160, prox * 0.85)));
     }
   }
 

@@ -186,6 +186,7 @@ class World {
     WORLD_DATA.DOORS.forEach(def => { this.doors[def.id] = new Door(this.game, this.rooms[def.room], def); });
     WORLD_DATA.DOORS.forEach(def => { if (def.to) this.doors[def.id].pair = this.doors[def.to]; });
     WORLD_DATA.LOCK_SLOTS.forEach(slot => {
+      if ((layout.open || []).indexOf(slot) >= 0) return;          // this room starts open
       WORLD_DATA.DOORS.filter(d => d.slot === slot).forEach(d => { this.doors[d.id].lock = { type: 'key', keyId: layout.keyForSlot[slot] }; this.doors[d.id].buildLockVisual(); });
     });
     WORLD_DATA.SPOTS.forEach(s => buildSpot(this, this.rooms[s.room], s, layout.items[s.id]));
