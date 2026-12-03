@@ -140,8 +140,10 @@ class Cinema {
       const shown = T(cap.text);
       if (e.txt.textContent !== shown) {
         e.txt.textContent = shown; e.who.textContent = cap.who === 'NARRATOR' ? '' : speakerLabel(cap.who); e.cap.dataset.who = cap.who;
-        if (!cap.said && !ctx.silent) {
-          cap.said = true; Voice.enabled = !!this.game.access.narration;
+        // narrate: only the story narrator is voiced, always (the opening). Otherwise every speaker, when narration is on.
+        const narrateOnly = this.opts && this.opts.narrate;
+        if (!cap.said && !ctx.silent && (!narrateOnly || cap.who === 'NARRATOR')) {
+          cap.said = true; Voice.enabled = narrateOnly ? true : !!this.game.access.narration;
           // the voice takes its place in the caption's window: it must start within the first 40%, and is sped up at most 10% to finish inside it
           const win = Math.max(1, cap.t1 - cap.t0);
           Voice.speak({ src: cap.text, text: shown, who: cap.who, fit: win - 0.35, maxWait: win * 400, cine: true });
@@ -171,7 +173,7 @@ class Cinema {
     this.active = false; this.ctx = null; this.atEnd = false; this.ending = false; this.seeking = false;
     g.renderer.domElement.style.filter = this.savedFilter; g.renderer.toneMappingExposure = this.savedExposure;
     document.body.classList.remove('cine-on'); this.el.layer.classList.remove('on'); this.el.cap.classList.remove('on'); this.el.chap.classList.remove('on');
-    this.el.begin.classList.remove('on'); Voice.stop();
+    this.el.begin.classList.remove('on'); Voice.stop(); Voice.enabled = !!g.access.narration;
     try { disposeTree(ctx.scene); } catch (e) { /* ignore */ }
     this.el.fade.style.transitionDuration = '0.6s'; this.el.fade.style.opacity = 0;
     if (!quiet && opts && opts.onDone) opts.onDone(completed);

@@ -889,13 +889,10 @@ class HorrorGame {
       if (typed && typed !== this.seed) this.newRun(typed); else this.ghost.reset();
       this.hud.hideModal($('start-menu')); this.menu.stop();
       if (this.testMode) { this.menu.dispose(); this.beginPlaying(); return; }
-      // the story is told once: after the opening has been seen, Play goes straight into the house
-      // (this click is the gesture pointer lock needs)
-      if (StoryFlag.seen()) { this.audio.startAmbience(); this.beginPlaying(); return; }
       // Menu -> opening cutscene -> a Begin button (it supplies the click that pointer lock needs) -> the night.
-      // The first time the opening cannot be skipped. After that Skip, Space or Esc work.
+      // The opening story is always told, with the narrator's voice; Skip, Space or Esc skip it.
       this.cinema.play('opening', {
-        skippable: StoryFlag.seen(), endButton: true, endLabel: 'Begin',
+        skippable: true, narrate: true, endButton: true, endLabel: 'Begin',
         onStart: () => this.audio.startAmbience(),
         onDone: completed => { if (completed || StoryFlag.seen()) StoryFlag.markSeen(); this.beginPlaying(); }
       });

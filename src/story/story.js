@@ -79,7 +79,7 @@ const Narrator = {
   enabled: true,
   volume: 1,
   profiles: {
-    NARRATOR: { rate: 0.88, pitch: 1.0, vol: 1 }, DACRE: { rate: 0.92, pitch: 0.78, vol: 0.9, male: true },
+    NARRATOR: { rate: 0.84, pitch: 0.92, vol: 1 },   // slow and a little low: a storyteller, not an assistant DACRE: { rate: 0.92, pitch: 0.78, vol: 0.9, male: true },
     ROWAN: { rate: 0.98, pitch: 1.05, vol: 0.85 }, ELSPETH: { rate: 0.9, pitch: 1.3, vol: 0.8 },
     'DR. VENN': { rate: 0.9, pitch: 0.7, vol: 0.9, male: true }, JOSIAH: { rate: 0.85, pitch: 0.5, vol: 0.95, male: true },
     THOMAS: { rate: 0.95, pitch: 1.35, vol: 0.8 }, MARGARET: { rate: 0.86, pitch: 1.0, vol: 0.8 }
@@ -88,13 +88,44 @@ const Narrator = {
   live: [],                 // keep utterances referenced: Chrome drops onend for collected ones
   ok() { return this.enabled && typeof speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined'; },
   refresh() { try { this.voices = speechSynthesis.getVoices() || []; } catch (e) { this.voices = []; } },
-  MALE: /david|daniel|alex|james|george|mark|male|fred|ryan|guy|thomas|ravi|hemant|madhur|prabhat|aarav|kunal/i,
-  FEMALE: /zira|samantha|susan|hazel|female|karen|moira|aria|jenny|heera|kalpana|swara|lekha|neerja|veena|ananya|google/i,
+  MALE: /\bmale\b|david|daniel|alex|james|george|mark|fred|ryan|guy|thomas|christopher|eric|roger|steffan|brian|andrew|davis|william|ravi|hemant|madhur|prabhat|aarav|kunal/i,
+  FEMALE: /female|zira|samantha|susan|hazel|karen|moira|aria|jenny|sonia|libby|maisie|emma|ava|michelle|natasha|clara|heera|kalpana|swara|lekha|neerja|veena|ananya/i,
+  isMale(v) { return this.MALE.test(v.name) && !/female/i.test(v.name); },
+  isFemale(v) { return this.FEMALE.test(v.name); },
+  // Higher is more human. Neural "Natural"/"Online" voices (Edge) and Google voices (Chrome) beat the old
+  // desktop voices (Microsoft David/Zira), which are the robotic ones.
+  score(v, prof) {
+    const n = v.name || ''; let s = 0;
+    if (/natural|neural/i.test(n)) s += 20; else if (/online/i.test(n)) s += 12;
+    if (/google/i.test(n)) s += 8;
+    if (v.localService === false) s += 3;
+    if (/desktop|espeak|robot/i.test(n)) s -= 10;
+    if (prof && (prof.male ? this.isMale(v) : this.isFemale(v))) s += 5;
+    if (/^en[-_]GB/i.test(v.lang)) s += 2;          // an old English manor: a British voice suits it
+    return s;
+  },
+  best(list, prof) { let b = null, bs = -1e9; list.forEach(v => { const s = this.score(v, prof); if (s > bs) { bs = s; b = v; } }); return b; },
+  // The player's own choice of narrator voice (Options). '' = pick the best available.
+  CHOSEN_KEY: 'silentshadows.narratorVoice.v1',
+  chosen: (() => { try { return localStorage.getItem('silentshadows.narratorVoice.v1') || ''; } catch (e) { return ''; } })(),
+  setChosen(uri) { this.chosen = uri || ''; try { localStorage.setItem(this.CHOSEN_KEY, this.chosen); } catch (e) { /* storage blocked */ } },
+  // English voices for the Options list, best first
+  choices() {
+    if (!this.voices.length) this.refresh();
+    const prof = this.profiles.NARRATOR;
+    return this.voices.filter(v => /^en/i.test(v.lang)).sort((a, b) => this.score(b, prof) - this.score(a, prof));
+  },
+  listeners: [],
+  onVoices(fn) { this.listeners.push(fn); },
   // { voice, tag, devanagari } for a speaker in the current language
   pick(who) {
     if (!this.voices.length) this.refresh();
     const vs = this.voices, prof = this.profiles[who] || this.profiles.NARRATOR;
-    const byGender = list => { const m = list.filter(v => this.MALE.test(v.name)), f = list.filter(v => this.FEMALE.test(v.name) && !this.MALE.test(v.name)); return (prof.male ? (m.length ? m : list) : (f.length ? f : list))[0]; };
+    const byGender = list => this.best(list, prof);
+    if (who === 'NARRATOR' && this.chosen && I18N.lang !== 'hi') {
+      const c = vs.find(v => v.voiceURI === this.chosen);
+      if (c) return { voice: c, tag: c.lang, devanagari: false };
+    }
     if (I18N.lang === 'hi') {
       const hi = vs.filter(v => /^hi/i.test(v.lang));
       if (hi.length) return { voice: byGender(hi), tag: 'hi-IN', devanagari: true };
@@ -104,7 +135,7 @@ const Narrator = {
       return { voice: en.length ? byGender(en) : null, tag: 'en-IN', devanagari: false };
     }
     const en = vs.filter(v => /^en[-_](US|GB)/i.test(v.lang)), any = vs.filter(v => /^en/i.test(v.lang));
-    const list = en.length ? en : any;
+    const list = en.some(v => this.score(v) >= 8) ? en : (any.length ? any : en);
     const v = list.length ? byGender(list) : null;
     return { voice: v, tag: v ? v.lang : 'en-US', devanagari: false };
   },
@@ -135,7 +166,7 @@ const Narrator = {
 };
 if (typeof speechSynthesis !== 'undefined' && speechSynthesis.getVoices) {
   Narrator.refresh();
-  if (speechSynthesis.addEventListener) speechSynthesis.addEventListener('voiceschanged', () => Narrator.refresh());
+  if (speechSynthesis.addEventListener) speechSynthesis.addEventListener('voiceschanged', () => { Narrator.refresh(); Narrator.listeners.forEach(fn => { try { fn(); } catch (e) { console.error(e); } }); });
 }
 
 // --------------------------------------------------------------------------
