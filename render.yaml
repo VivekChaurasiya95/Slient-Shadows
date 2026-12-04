@@ -1,0 +1,17 @@
+# Render Blueprint: Silent Shadows is one Node process (server/server.js).
+# It serves the game files AND the multiplayer WebSocket at /ws, so one Web Service does everything.
+services:
+  - type: web
+    name: silent-shadows
+    runtime: node
+    plan: free                 # free instances sleep after ~15 min idle; use "starter" to keep it awake
+    buildCommand: npm install --omit=dev
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: HOST
+        value: 0.0.0.0
+      # PORT is set by Render itself. Do not add it.
